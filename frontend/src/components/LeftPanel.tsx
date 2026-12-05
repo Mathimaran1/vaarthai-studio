@@ -30,7 +30,7 @@ const TABS: { id: Tab; label: string; Icon: IconC }[] = [
 ];
 
 /** Short pill labels (full name is the tooltip / accessible name). */
-const SHORT: Record<string, string> = { auto: 'Auto', local: 'Local', paste: 'Script', list: 'List' };
+const SHORT: Record<string, string> = { list: 'List' };
 
 const MEDIA_VIEWS: [MediaView, string][] = [['import', 'Import'], ['videos', 'Videos'], ['photos', 'Photos'], ['music', 'Music'], ['broll', 'B-roll']];
 
