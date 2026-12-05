@@ -37,3 +37,9 @@
 - Text tab: per-section "Apply to all" + sticky "Apply to all captions" footer (also Animation tab); one undo step, toast with Undo (`applyStyleToAll` in projectOps). New Shadow slider (preview text-shadow = ASS Shadow). Alignment was already correct in preview and export (test added).
 - Handles: 4 corners scale font 16–300 anchored to the opposite corner, 2 sides set wrap width; 16 px hit areas; one undo step per drag.
 - Choices: premium captions keep their own entrance (Animation tab still points to the Text tab); typewriter now reveals words over the In duration instead of 60% of the caption.
+
+## UI polish at 1366x768 (C4)
+- Toasts moved to bottom-right (were covering the Export dialog buttons and the timeline playhead area).
+- Timeline Fit leaves room for the "+" / "+ Add music" buttons (were cut off at the right edge).
+- Left tab row: wider edge fade so a half-visible tab label ("Layou") no longer shows next to the arrow.
+- Settings: two-line checkbox aligned to the first line. Not re-screenshotted (4-shot limit); tsc + tests pass.

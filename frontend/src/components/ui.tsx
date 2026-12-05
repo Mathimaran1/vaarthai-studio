@@ -157,7 +157,7 @@ export function Dialog({ title, onClose, children, width = 440, top = true }: {
 
 export function Toasts({ toasts, dismiss }: { toasts: { id: number; kind: string; text: string; action?: { label: string; run: () => void } }[]; dismiss: (id: number) => void }) {
   return (
-    <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 items-center" aria-live="polite">
+    <div className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 items-end" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'}
           className={`flex items-center gap-3 px-4 py-2 rounded-lg border shadow-xl max-w-[560px] ${t.kind === 'error' ? 'bg-[#1c1517] border-[#5a2a30]' : 'bg-raised border-line2'}`}>

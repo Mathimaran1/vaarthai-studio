@@ -84,11 +84,11 @@ export default function LeftPanel() {
       <div className="relative shrink-0 border-b border-line">
       {edges.l && (
         <button type="button" aria-label="Scroll tabs left" title="More tabs" onClick={() => scrollTabs(-1)}
-          className="absolute left-0 top-0 bottom-0 z-10 w-8 flex items-center justify-center text-muted hover:text-ink bg-gradient-to-r from-panel via-panel to-transparent rounded-none">‹</button>
+          className="absolute left-0 top-0 bottom-0 z-10 w-14 pl-3 flex items-center justify-start text-muted hover:text-ink bg-gradient-to-r from-panel via-panel to-transparent rounded-none">‹</button>
       )}
       {edges.r && (
         <button type="button" aria-label="Scroll tabs right" title="More tabs" onClick={() => scrollTabs(1)}
-          className="absolute right-0 top-0 bottom-0 z-10 w-8 flex items-center justify-center text-muted hover:text-ink bg-gradient-to-l from-panel via-panel to-transparent rounded-none">›</button>
+          className="absolute right-0 top-0 bottom-0 z-10 w-14 pr-3 flex items-center justify-end text-muted hover:text-ink bg-gradient-to-l from-panel via-panel to-transparent rounded-none">›</button>
       )}
       <nav ref={navRef} aria-label="Tools" className="no-scrollbar flex h-14 overflow-x-auto overflow-y-hidden">
         {TABS.map(({ id, label, Icon }) => {

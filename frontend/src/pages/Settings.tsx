@@ -103,7 +103,7 @@ export default function Settings() {
                 </label>
               </div>
               <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.defaults.wordHighlight} onChange={(e) => st.setDefaults({ wordHighlight: e.target.checked })} />Word-by-word highlight on new captions</label>
-              <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.defaults.safeZones} onChange={(e) => st.setDefaults({ safeZones: e.target.checked })} />Always show safe zones (they always show while dragging a caption)</label>
+              <label className="flex items-start gap-2"><input type="checkbox" className="w-4 h-4 mt-0.5 shrink-0" checked={st.defaults.safeZones} onChange={(e) => st.setDefaults({ safeZones: e.target.checked })} />Always show safe zones (they always show while dragging a caption)</label>
               <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.defaults.snap} onChange={(e) => st.setDefaults({ snap: e.target.checked })} />Snap captions to centre</label>
             </section>
 

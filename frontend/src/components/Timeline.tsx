@@ -77,7 +77,7 @@ export default function Timeline() {
   const fitTimeline = () => {
     const el = scrollRef.current;
     if (!el) return;
-    set({ zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (el.clientWidth - 60) / Math.max(1, duration))) });
+    set({ zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (el.clientWidth - 130) / Math.max(1, duration))) });
     el.scrollLeft = 0;
   };
 
