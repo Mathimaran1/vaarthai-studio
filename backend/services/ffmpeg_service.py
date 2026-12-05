@@ -208,7 +208,7 @@ def truncate(src: Path, dst: Path, seconds: float) -> None:
 
 
 def extract_audio(src: Path, dst: Path, job: Optional[Job] = None, duration: float = 0, on_progress=None) -> None:
-    """16 kHz mono WAV for Whisper."""
+    """16 kHz mono WAV (waveform peaks and speech detection)."""
     run_ffmpeg(["-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
                job, duration, on_progress)
 

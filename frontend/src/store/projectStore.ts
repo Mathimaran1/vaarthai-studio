@@ -9,11 +9,12 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { useStore } from 'zustand';
 import type { Caption, Project } from '../types';
-import { fixCaptionWords } from '../lib/projectOps';
+import { clampCaption, fixCaptionWords, videoDuration } from '../lib/projectOps';
 
-/** Fix stale caption word timings; keeps object identity when nothing changed. */
+/** Keep captions inside the video and their word timings fresh; keeps object identity when nothing changed. */
 const withFixedWords = (p: Project): Project => {
-  const caps = p.captions.map(fixCaptionWords);
+  const dur = videoDuration(p);
+  const caps = p.captions.map((c) => fixCaptionWords(clampCaption(c, dur)));
   return caps.some((c, i) => c !== p.captions[i]) ? { ...p, captions: caps } : p;
 };
 

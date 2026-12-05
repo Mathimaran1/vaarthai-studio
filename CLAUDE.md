@@ -1,7 +1,7 @@
 # Vaarthai Studio
 
-Free, local video/caption editor for Tamil creators (Tanglish captions, storytelling reels, overlays). Runs fully offline.
-Stack: React + Vite + TypeScript, Zustand + zundo (undo), FastAPI, faster-whisper, Ollama, FFmpeg.
+Free, local video/caption editor for Tamil creators (pasted/uploaded captions with Tap to sync, storytelling reels, overlays). Runs fully offline; no speech recognition or LLM.
+Stack: React + Vite + TypeScript, Zustand + zundo (undo), FastAPI, FFmpeg.
 Preview = export: a shared canvas/WebGL renderer in `shared/` is used by the browser preview and the Node/FFmpeg export.
 
 ## Folder map
@@ -12,8 +12,8 @@ Preview = export: a shared canvas/WebGL renderer in `shared/` is used by the bro
 - `shared/` renderer used by preview AND export: `compositor.ts`, `layers.ts`, `fx.ts`, `captionRenderer.ts`, `premiumPresets.ts`, `textTemplates.ts`
 - `render/` Node export renderer (`compose.ts`, `overlay*.ts`) + snapshot test `snapshot.test.ts`
 - `backend/main.py`, `models.py` (Pydantic, mirror of types.ts), `config.py`, `jobs.py`
-- `backend/routers/` `captions`, `export`, `fonts`, `media`, `storytelling`, `system`
-- `backend/services/` `ffmpeg_service`, `ass_builder`, `whisper_service`, `tanglish_service`, `timing_service`, `timeline`, `anim`, `media_store`, `fonts`
+- `backend/routers/` `export`, `fonts`, `media`, `storytelling`, `system`
+- `backend/services/` `ffmpeg_service`, `ass_builder`, `timeline`, `anim`, `media_store`, `fonts`, `storytelling_hints`
 - `backend/tests/` pytest (`test_*.py`); `scripts/` setup, run-backend, UI check scripts, sample makers
 - `data/` uploads/exports/projects (never read); `assets/`, `docs/samples/`, `docs/screens/` (never read)
 - `PROGRESS.md` last round; older rounds `docs/progress-archive.md`; decisions/limits `docs/notes/decisions.md`

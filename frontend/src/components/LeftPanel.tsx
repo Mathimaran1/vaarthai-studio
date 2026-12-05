@@ -196,8 +196,7 @@ function QuickSettings() {
           <option value={540}>540p (smooth)</option><option value={720}>720p</option><option value={0}>Original</option>
         </select>
       </label>
-      <p className="m-0 text-muted text-xs leading-snug">Tanglish spelling: {s.spelling.zh === 'zh' ? 'Tamizh' : 'Tamil'} · {s.spelling.longVowel === 'double' ? 'Paadal' : 'Padal'} · {s.spelling.cha === 'ch' ? 'Cheyyalam' : 'Seyyalam'} · {s.spelling.verb}</p>
-      <Link to="/settings" className="btn-soft h-9 text-xs no-underline font-normal">Open all settings (spelling, word list, defaults)</Link>
+      <Link to="/settings" className="btn-soft h-9 text-xs no-underline font-normal">Open all settings (caption defaults, brand, stock keys)</Link>
     </div>
   );
 }

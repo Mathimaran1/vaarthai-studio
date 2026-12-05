@@ -74,7 +74,7 @@ describe('apply style to all captions', () => {
 
   it('fixCaptionWords respaces stale word timings and leaves good ones alone', () => {
     const base = cap('w', 10, 'one two three four', { ...DEFAULT_STYLE });
-    const good = { ...base, words: [0, 1, 2, 3].map((i) => ({ text: 'w' + i, start: 10 + i * 0.25, end: 10.25 + i * 0.25 })) };
+    const good = { ...base, words: ['one', 'two', 'three', 'four'].map((text, i) => ({ text, start: 10 + i * 0.25, end: 10.25 + i * 0.25 })) };
     expect(fixCaptionWords(good)).toBe(good);
     const stale = { ...base, words: [0, 1, 2, 3].map((i) => ({ text: 'word' + i, start: 40 + i, end: 41 + i })) };
     const fixed = fixCaptionWords(stale);
@@ -97,14 +97,13 @@ describe('word highlight only inside its caption', () => {
 
 describe('replace existing captions', () => {
   const mk = (id: string, start: number, y = 0.7): Caption => ({ id, text: id, start, end: start + 1, x: 0.5, y, maxWidth: 0.8, script: 'tanglish', style: DEFAULT_STYLE });
-  it("'replace' leaves only the new captions, 'keep' keeps both without overlaps", async () => {
-    const { mergeCaptions, overlappingSimilarIds } = await import('./projectOps');
-    const old = [mk('o1', 0), mk('o2', 2)];
-    const fresh = [mk('n1', 0.5), mk('n2', 2.5)];
-    expect(mergeCaptions(old, fresh, 'replace').map((c) => c.id)).toEqual(['n1', 'n2']);
-    const both = mergeCaptions(old, fresh, 'keep');
-    expect(both).toHaveLength(4);
-    expect(overlappingSimilarIds(both).size).toBe(0);
+  it('replace keeps only the new captions, inside the video, without overlaps', async () => {
+    const { replaceCaptions, overlappingSimilarIds } = await import('./projectOps');
+    const fresh = [mk('n1', 0.5), mk('n2', 1.0), mk('n3', 9.5)];
+    const out = replaceCaptions(fresh, 10);
+    expect(out.map((c) => c.id)).toEqual(['n1', 'n2', 'n3']);
+    expect(overlappingSimilarIds(out).size).toBe(0);
+    expect(out.every((c) => c.end <= 10 && c.words?.length)).toBe(true);
   });
   it('overlap warning only for clips that overlap at a similar position', async () => {
     const { overlappingSimilarIds } = await import('./projectOps');

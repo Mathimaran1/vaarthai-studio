@@ -53,3 +53,9 @@
 - Diagnosis: the 4K "WhatsApp-Video…52025-PM.mp4" source has an old boxed caption set burned in, so the export shows it under the app's captions (not a duplicate in the project: 9 captions, 0 overlaps).
 - Whisper ran with language="ta" (forced, tanglish/tamil), no initial_prompt; transcript contained "ссыл" (Cyrillic) and "완전yaal" (Hangul), only 9 captions to 30 s.
 - Fix: initial_prompt, `services/transcript_filter.py` (foreign scripts, 4+ loops, "N words removed" warning), Replace/Keep-both dialog, timeline overlap warning, stale word timings ignored (no stray pills).
+
+## Round 18: speech recognition and Ollama removed
+- Removed faster-whisper, Ollama/Tanglish, transcript filter, timing service, /api/captions, their tests and Settings spelling/word list (word list was only written by Find & replace). B-roll ideas keep the offline heuristic; upload speech check uses FFmpeg silencedetect.
+- Captions: Paste text / Upload file (.srt/.vtt keep times; plain text: 1 line = 1 caption, " / " or "|" = line break) -> Tap to sync (default) or Spread evenly. Replace prompt is Replace/Cancel, one undo step. Caption list kept as a third tab.
+- Word timings spread by length (min 0.12 s) and rebuilt on every change when they do not match the text; all captions clamped to the video in the store. Add caption at playhead is disabled at the video end.
+- Kept backend/models: it holds only the rembg background-removal model, not Whisper. Whisper models downloaded earlier may still sit in ~/.cache/huggingface (not deleted).

@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from config import DATA_DIR, MAX_UPLOAD_BYTES, UPLOADS_DIR
 from jobs import FriendlyError
 from routers.media import _start_processing
-from services import ffmpeg_service, media_store, tanglish_service
+from services import ffmpeg_service, media_store, storytelling_hints
 
 router = APIRouter(prefix="/api", tags=["storytelling"])
 
@@ -48,7 +48,7 @@ class SuggestReq(BaseModel):
 @router.post("/broll/suggest")
 def broll_suggest(req: SuggestReq):
     caps = [{"start": float(c.get("start", 0)), "text": str(c.get("text", ""))} for c in req.captions if c.get("text")]
-    return {"markers": tanglish_service.suggest_broll(caps), "ai": tanglish_service.ollama_status()["running"]}
+    return {"markers": storytelling_hints.suggest_broll(caps)}
 
 
 # ---- Stock keys ----------------------------------------------------------------

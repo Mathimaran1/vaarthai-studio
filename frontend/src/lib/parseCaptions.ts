@@ -66,7 +66,7 @@ export function parseVtt(input: string): ParsedCaption[] {
 }
 
 /** Lines like "0:01 text" or "[00:01] text". End = next start (last: +3 s). */
-// "start end word" per line (seconds), e.g. "0.08 0.561 Deepavalikku" — Whisper / aligner word lists.
+// "start end word" per line (seconds), e.g. "0.08 0.561 Deepavalikku" — word lists from an aligner.
 const WORD_LINE = /^\s*(\d+(?:\.\d+)?)[\s,;|\t]+(\d+(?:\.\d+)?)[\s,;|\t]+(\S.*?)\s*$/;
 
 /** Group a word-timing list into short captions (≤4 words, ≤32 letters, new caption after a pause or a full stop). */
@@ -131,11 +131,13 @@ export function parseTimestamped(input: string): ParsedCaption[] | null {
     .filter((r) => r.text);
 }
 
-/** Blank line separates captions; lines in one block form one multi-line caption. */
+/** One non-empty line = one caption. " / " or "|" inside a line = a line break within the caption. */
 export function parsePlain(input: string): ParsedCaption[] {
-  return blocks(normalise(input))
-    .map((b) => ({ text: b.map((l) => l.trim()).filter(Boolean).join('\n') }))
-    .filter((c) => c.text);
+  return normalise(input)
+    .split('\n')
+    .map((l) => l.split(/\s+\/\s+|\s*\|\s*/).map((x) => x.trim()).filter(Boolean).join('\n'))
+    .filter(Boolean)
+    .map((text) => ({ text }));
 }
 
 export function parseCaptions(input: string): ParseResult {

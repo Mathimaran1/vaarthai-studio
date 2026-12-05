@@ -1,7 +1,7 @@
 // Thin typed client for the FastAPI backend.
 
 import type {
-  AudioClip, Caption, CaptionStyle, Clip, Job, MediaItem, Project, Ratio, SpellingStyle, WordListEntry,
+  AudioClip, Job, MediaItem, Project,
 } from '../types';
 
 export class ApiError extends Error {
@@ -43,8 +43,7 @@ const post = <T>(path: string, body: unknown) => req<T>(path, { method: 'POST', 
 // ---- System ---------------------------------------------------------------
 
 export type SystemCheck = {
-  ffmpeg: boolean; whisper: boolean; ollama: boolean; ollamaModelReady: boolean;
-  models: { whisper: string; llm: string };
+  ffmpeg: boolean; premium?: boolean;
   limits: { maxSeconds: number; maxBytes: number };
 };
 export const systemCheck = () => req<SystemCheck>('/api/system/check');
@@ -104,37 +103,6 @@ export function uploadMedia(file: File, onProgress: (p: number) => void, preview
 export const truncateMedia = (id: string) => post<UploadResult>(`/api/media/${id}/truncate`, {});
 export const getMedia = (id: string) => req<MediaItem>(`/api/media/${id}`);
 
-// ---- Captions -------------------------------------------------------------
-
-export type GenerateOptions = {
-  language: 'tanglish' | 'tamil' | 'english';
-  maxLines: number;
-  charsPerLine: number;
-  wordsPerCaption: 'short' | 'sentence' | 'one';
-  wordHighlight: boolean;
-  autoKeywords: boolean;
-  autoEmoji: boolean;
-  ratio: Ratio;
-  style: CaptionStyle;
-  /** full = normal captions; keyphrases = one short phrase every 3–6 s, made into text layers. */
-  mode?: 'full' | 'keyphrases';
-};
-export type KeyPhrase = { start: number; end: number; text: string; kind: 'number' | 'question' | 'claim' };
-
-type Timeline = { media: MediaItem[]; videoTrack: Clip[] };
-
-export const generateCaptions = (body: { projectTimeline: Timeline; options: GenerateOptions; spellingStyle: SpellingStyle; wordList: WordListEntry[] }) =>
-  post<{ jobId: string }>('/api/captions/generate', body);
-
-export type SyncedLine = { text: string; start: number; end: number; words: { text: string; start: number; end: number }[] };
-export const syncCaptions = (body: { lines: string[]; projectTimeline: Timeline; ratio: Ratio }) =>
-  post<{ captions: SyncedLine[]; usedTranscript: boolean }>('/api/captions/sync', body);
-
-export const convertCaptions = (body: { texts: string[]; to: 'tanglish' | 'tamil'; spellingStyle: SpellingStyle; wordList: WordListEntry[] }) =>
-  post<{ texts: string[] }>('/api/captions/convert', body);
-
-export type GenerateResult = { captions: Caption[]; warnings: string[] };
-
 // ---- Export ---------------------------------------------------------------
 
 export type ExportResult = { video: string; srt?: string; txt?: string; width: number; height: number; sizeBytes: number };
@@ -157,7 +125,7 @@ export type { AudioClip };
 export type SfxItem = { id: string; label: string; file: string; duration: number; url: string };
 export const listSfx = () => req<SfxItem[]>('/api/sfx');
 export const suggestBroll = (captions: { start: number; text: string }[]) =>
-  post<{ markers: { time: number; label: string }[]; ai: boolean }>('/api/broll/suggest', { captions });
+  post<{ markers: { time: number; label: string }[] }>('/api/broll/suggest', { captions });
 export type StockResult = { id: string; kind: 'image' | 'video'; thumb: string; url: string; width?: number; height?: number; duration?: number; author?: string; page?: string };
 export const stockStatus = () => req<{ pexels: boolean; pixabay: boolean }>('/api/settings/stock');
 export const saveStockKeys = (keys: { pexels?: string; pixabay?: string }) =>

@@ -193,10 +193,10 @@ export function addMusicAt(p: Project, media: MediaItem, t: number, volume = 0.3
 // ---------------------------------------------------------------------------
 
 export function newCaption(t: number, ratio: Ratio, style: CaptionStyle, text = 'New caption', dur = 2): Caption {
-  return {
+  return withWords({
     id: uid('c'), text, start: round(t), end: round(t + dur), x: 0.5, y: defaultY(ratio), maxWidth: 0.8,
     script: 'tanglish', style: { ...style },
-  };
+  });
 }
 
 export const sortCaptions = (caps: Caption[]) => [...caps].sort((a, b) => a.start - b.start);
@@ -239,43 +239,66 @@ export function retimeCaption(c: Caption, start: number, end: number): Caption {
   return { ...c, start, end, words };
 }
 
+const tokensOf = (text: string) => text.split(/\s+/).filter(Boolean);
+
 /**
- * Safety net: if any word timing falls outside its caption (stale timings after a caption was re-timed or synced badly),
- * respace the words across the caption by word length so the word highlight still follows the caption. Returns the same
- * object when the timings are fine.
+ * Safety net run on every project change: every caption gets word timings that match its text and sit inside the
+ * caption (so word highlight always works and timings are never stale). Returns the same object when they are fine.
  */
 export function fixCaptionWords(c: Caption): Caption {
   const ws = c.words;
-  if (!ws?.length) return c;
+  const toks = tokensOf(c.text);
   const tol = 0.05;
-  if (ws[0].start >= c.start - tol && ws[ws.length - 1].end <= c.end + tol && ws.every((w) => w.end >= w.start)) return c;
-  const len = ws.map((w) => Math.max(2, w.text.replace(/[^\p{L}\p{N}]/gu, '').length + 1));
-  const sum = len.reduce((a, b) => a + b, 0);
-  const dur = c.end - c.start;
-  let t = c.start;
-  return { ...c, words: ws.map((w, i) => { const d = (dur * len[i]) / sum; const o = { ...w, start: round(t), end: round(t + d) }; t += d; return o; }) };
+  if (ws?.length && ws.length === toks.length && ws[0].start >= c.start - tol && ws[ws.length - 1].end <= c.end + tol
+    && ws.every((w, i) => w.end >= w.start && w.text === toks[i])) return c;
+  if (!toks.length) return ws === undefined ? c : { ...c, words: undefined };
+  // Same words, only the times are off: keep the text, respace. Otherwise rebuild from the text.
+  return withWords(c);
+}
+
+/** Caption with fresh word timings spread over its duration. */
+export function withWords(c: Caption): Caption {
+  return { ...c, words: distributeWords(tokensOf(c.text), c.start, c.end) };
 }
 
 /** When caption text is edited, keep word timings only if the word count still matches. */
 export function setCaptionText(c: Caption, text: string): Caption {
-  const toks = text.split(/\s+/).filter(Boolean);
-  let words = c.words;
-  if (words) {
-    if (toks.length === words.length) words = words.map((w, i) => ({ ...w, text: toks[i] }));
-    else words = distributeWords(toks, c.start, c.end);
-  }
-  return { ...c, text, words };
+  const toks = tokensOf(text);
+  const words = c.words && toks.length === c.words.length
+    ? c.words.map((w, i) => ({ ...w, text: toks[i] }))
+    : distributeWords(toks, c.start, c.end);
+  return { ...c, text, words: words.length ? words : undefined };
 }
 
+export const MIN_WORD = 0.12;
+
+/**
+ * Word timings for a caption: each word gets at least 0.12 s, the rest of the time is shared in proportion to word
+ * length (longer words stay highlighted longer). Too short for 0.12 s each: equal shares.
+ */
 export function distributeWords(tokens: string[], start: number, end: number): Word[] {
-  const total = tokens.reduce((a, t) => a + Math.max(1, t.length), 0) || 1;
+  const n = tokens.length;
+  if (!n) return [];
+  const dur = Math.max(0, end - start);
+  const len = tokens.map((t) => Math.max(1, t.replace(/[^\p{L}\p{N}]/gu, '').length));
+  const sum = len.reduce((a, b) => a + b, 0);
+  const base = dur >= n * MIN_WORD ? MIN_WORD : dur / n;
+  const extra = dur - base * n;
   let cur = start;
-  return tokens.map((t) => {
-    const d = ((end - start) * Math.max(1, t.length)) / total;
-    const w = { text: t, start: round(cur), end: round(cur + d) };
+  return tokens.map((t, i) => {
+    const d = base + (extra * len[i]) / sum;
+    const w = { text: t, start: round(cur), end: round(i === n - 1 ? end : cur + d) };
     cur += d;
     return w;
   });
+}
+
+/** Keep a caption inside [0, duration] (duration 0 = no video: unchanged). Words are re-spread by fixCaptionWords. */
+export function clampCaption(c: Caption, duration: number): Caption {
+  if (!(duration > 0) || (c.start >= 0 && c.end <= duration)) return c;
+  const end = round(Math.min(duration, Math.max(0, c.end)));
+  const start = round(Math.max(0, Math.min(c.start, end - MIN_CAPTION)));
+  return { ...c, start, end: Math.max(end, round(start + Math.min(MIN_CAPTION, duration))) };
 }
 
 // ---------------------------------------------------------------------------
@@ -450,10 +473,38 @@ export const refWidth = (ratio: Ratio) => (ratio === '16:9' ? 1920 : 1080);
 /** Default caption size by ratio (export px). */
 export const defaultSize = (ratio: Ratio) => (ratio === '16:9' ? 56 : 64);
 
-/** Existing + new captions after Generate / Import / Paste. 'replace' drops the old ones; 'keep' adds the new ones on top.
- *  Overlaps are resolved either way, so a project never ends up with two caption layers on screen at once. */
-export function mergeCaptions(existing: Caption[], incoming: Caption[], mode: 'replace' | 'keep'): Caption[] {
-  return fixOverlaps(mode === 'replace' ? incoming : [...existing, ...incoming]);
+/** New captions after Paste / Upload: they replace the old ones, clamped to the video, on one non-overlapping lane,
+ *  each with word timings. Use inside ONE `update` so the replace is one undo step. */
+export function replaceCaptions(incoming: Caption[], duration: number): Caption[] {
+  return fixOverlaps(incoming.map((c) => clampCaption(c, duration))).map((c) => clampCaption(c, duration)).map(withWords);
+}
+
+/** "Spread evenly": every line gets the same share of [start, end]. */
+export function spreadEvenly(count: number, start: number, end: number): { start: number; end: number }[] {
+  if (count <= 0) return [];
+  const step = Math.max(0, end - start) / count;
+  return Array.from({ length: count }, (_, i) => ({ start: round(start + i * step), end: round(start + (i + 1) * step) }));
+}
+
+export const TAP_MAX_LINE = 6;
+
+/**
+ * Tap to sync: taps[i] is when line i starts. A line ends at the next tap (at most 6 s); the last tapped line ends at
+ * the video end or after 6 s, whichever comes first. Only tapped lines get times.
+ */
+export function tapSyncTimes(taps: number[], videoEnd: number, maxLine = TAP_MAX_LINE): { start: number; end: number }[] {
+  return taps.map((t, i) => {
+    const next = taps[i + 1];
+    const limit = Math.min(t + maxLine, videoEnd > 0 ? videoEnd : Infinity);
+    const end = next !== undefined ? Math.min(next, limit) : limit;
+    return { start: round(t), end: round(Math.max(end, Math.min(t + MIN_CAPTION, videoEnd > 0 ? videoEnd : Infinity))) };
+  });
+}
+
+/** False when the playhead is at or past the end of the video (a new caption there would extend the project). */
+export function canAddCaptionAt(p: Pick<Project, 'videoTrack'>, t: number): boolean {
+  const v = videoDuration(p);
+  return v <= 0 || t < v - MIN_CAPTION;
 }
 
 /** Captions that overlap another caption in time AND sit at a similar position (so they would draw on top of each other). */

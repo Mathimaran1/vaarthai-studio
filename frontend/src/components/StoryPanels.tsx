@@ -450,14 +450,14 @@ export function BrollPanel() {
   const suggest = async () => {
     const caps = project.captions.map((c) => ({ start: c.start, text: c.text.replace(/\n/g, ' ') }));
     if (!caps.length) {
-      toast('Make captions first (Captions → Auto captions). B-roll ideas come from what you say.');
+      toast('Add captions first (Captions → Paste text or Upload file). B-roll ideas come from your captions.');
       return;
     }
     setSuggesting(true);
     try {
       const r = await suggestBroll(caps);
       update((p) => ({ ...p, markers: [...(p.markers ?? []).filter((m) => !m.id.startsWith('br-')), ...r.markers.map((m) => ({ id: `br-${uid('m')}`, time: m.time, label: m.label }))] }));
-      toast(r.markers.length ? `Added ${r.markers.length} B-roll markers on the ruler${r.ai ? '' : ' (picked automatically: Ollama is not running)'}.` : 'No good B-roll moments found.', 'success');
+      toast(r.markers.length ? `Added ${r.markers.length} B-roll markers on the ruler.` : 'No good B-roll moments found.', 'success');
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Could not suggest B-roll', 'error');
     } finally {

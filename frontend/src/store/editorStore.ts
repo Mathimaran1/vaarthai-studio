@@ -1,11 +1,11 @@
 // Editor UI state (not part of undo history and not saved with the project).
 
 import { create } from 'zustand';
-import type { Caption, Selection } from '../types';
+import type { Selection } from '../types';
 import { useSettings } from './settingsStore';
 
 export type LeftPanel = 'media' | 'audio' | 'text' | 'captions' | 'styles' | 'layouts' | 'effects' | 'sounds' | 'animate' | 'settings';
-export type CaptionsTab = 'auto' | 'local' | 'paste' | 'list';
+export type CaptionsTab = 'paste' | 'upload' | 'list';
 export type MediaView = 'import' | 'videos' | 'photos' | 'music' | 'broll';
 export type PropsTab = 'text' | 'animation' | 'highlight';
 /** Player zoom: 'fit' or a scale where 1 = 100% (canvas short side 1080px * 0.5) */
@@ -24,6 +24,8 @@ export type Toast = { id: number; kind: 'info' | 'error' | 'success'; text: stri
 type EditorState = {
   time: number;
   playing: boolean;
+  /** Preview playback speed (Tap to sync offers 0.75x); 1 = normal. */
+  playbackRate: number;
   selection: Selection;
   editingId: string | null;
   zoom: number; // timeline pixels per second
@@ -35,8 +37,6 @@ type EditorState = {
   propsTab: PropsTab;
   playerZoom: PlayerZoom;
   dragging: boolean; // a caption is being dragged on the video (shows safe zones)
-  /** Rough captions streamed while Auto captions runs (shown on the timeline only). */
-  previewCaptions: Caption[];
   modal: Modal;
   savedAt: Date | null;
   task: BackgroundTask | null;
@@ -59,18 +59,18 @@ let toastId = 1;
 export const useEditor = create<EditorState>()((set) => ({
   time: 0,
   playing: false,
+  playbackRate: 1,
   selection: null,
   editingId: null,
   zoom: 40,
   snap: useSettings.getState().defaults.snap,
   safe: useSettings.getState().defaults.safeZones,
   panel: 'captions',
-  captionsTab: 'auto',
+  captionsTab: 'paste',
   mediaView: 'import',
   propsTab: 'text',
   playerZoom: 'fit',
   dragging: false,
-  previewCaptions: [],
   pickKey: null,
   cropMode: null,
   modal: null,

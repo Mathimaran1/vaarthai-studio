@@ -55,15 +55,16 @@ describe('parseCaptions', () => {
     expect(parseTimestamped('hello\nworld')).toBeNull();
   });
 
-  it('parses plain text: blank line separates, lines join with newline', () => {
-    const text = 'Vanakkam friends\n\nNaan content sales-la\nwork panren\n\n\n  Indha video-la oru tip solren  \n';
+  it('parses plain text: one non-empty line = one caption, " / " and "|" break lines', () => {
+    const text = 'Vanakkam friends\n\nNaan content sales-la / work panren\nIndha video-la|oru tip solren\n\n  Date 1/2/2026 stays  \n';
     const r = parseCaptions(text);
     expect(r.format).toBe('plain');
     expect(r.timed).toBe(false);
     expect(r.captions.map((c) => c.text)).toEqual([
       'Vanakkam friends',
       'Naan content sales-la\nwork panren',
-      'Indha video-la oru tip solren',
+      'Indha video-la\noru tip solren',
+      'Date 1/2/2026 stays',
     ]);
     expect(parsePlain('')).toEqual([]);
   });

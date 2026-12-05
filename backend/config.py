@@ -1,7 +1,7 @@
 """Central configuration for the Vaarthai Studio backend.
 
 Every value can be overridden with an environment variable so the app can be
-tuned without editing code (e.g. `WHISPER_MODEL=small npm run dev`).
+tuned without editing code (e.g. `FFMPEG_BIN=/usr/local/bin/ffmpeg npm run dev`).
 """
 from __future__ import annotations
 
@@ -31,20 +31,6 @@ AUDIO_EXTS = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 SUPPORTED_TEXT = ("Supported files: photos JPG, PNG, WebP (transparency kept); animated GIF and WebP; "
                   "videos MP4, MOV, MKV, WebM (WebM VP9 and MOV ProRes 4444 keep transparency); "
                   "audio MP3, WAV, M4A, AAC, OGG.")
-
-# Speech to text
-WHISPER_MODEL = os.environ.get("WHISPER_MODEL", "medium")
-WHISPER_DEVICE = os.environ.get("WHISPER_DEVICE", "auto")  # auto | cpu | cuda
-WHISPER_COMPUTE = os.environ.get("WHISPER_COMPUTE", "int8")
-
-# Local LLM through Ollama
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
-OLLAMA_TIMEOUT = float(os.environ.get("OLLAMA_TIMEOUT", 180))
-
-# Demo mode: when set, caption generation returns a short sample transcript
-# instead of running Whisper. Useful on machines that can't run the model.
-MOCK_WHISPER = os.environ.get("VAARTHAI_MOCK_WHISPER", "") == "1"
 
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_BIN", "ffprobe")

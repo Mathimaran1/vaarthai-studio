@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 
-/** "Replace existing captions" / "Keep both" prompt, shown before Generate, Import or Paste adds captions
- *  to a project that already has some. Resolves to 'replace' | 'keep' | null (cancelled). */
-type Choice = 'replace' | 'keep' | null;
+/** "Replace existing captions?" prompt, shown before Paste or Upload adds captions to a project that already has
+ *  some. Resolves to 'replace' or null (cancelled). There is no "keep both": captions live on one lane. */
+type Choice = 'replace' | null;
 export const useReplaceDialog = create<{ count: number; resolve: ((c: Choice) => void) | null }>(() => ({ count: 0, resolve: null }));
 
 export function askReplaceExisting(count: number): Promise<Choice> {

@@ -1,4 +1,4 @@
-"""End-to-end: upload -> process -> generate (demo whisper) -> sync -> export."""
+"""End-to-end: upload -> process -> export with pasted captions."""
 import subprocess
 import time
 
@@ -32,7 +32,7 @@ def video(tmp_path_factory):
 
 def test_check():
     r = client.get("/api/system/check").json()
-    assert r["ffmpeg"] is True and r["ollama"] is False
+    assert r["ffmpeg"] is True and "ollama" not in r and "whisper" not in r
 
 
 def test_rejects_bad_type(tmp_path):
@@ -55,18 +55,11 @@ def test_full_flow(video):
 
     media = [{**info, "duration": up["duration"]}]
     track = [{"id": "v1", "mediaId": up["mediaId"], "trackStart": 0, "in": 0, "out": 6}]
-    r = client.post("/api/captions/generate", json={
-        "projectTimeline": {"media": media, "videoTrack": track},
-        "options": {"language": "tanglish", "ratio": "16:9"}})
-    j = wait(r.json()["jobId"])
-    assert j["status"] == "done", j
-    caps = j["result"]["captions"]
-    assert caps and all(c["words"] for c in caps)
-
-    r = client.post("/api/captions/sync", json={"lines": ["Vanakkam friends", "Naan content sales-la work panren"],
-                                                "projectTimeline": {"media": media, "videoTrack": track}})
-    assert r.status_code == 200 and r.json()["usedTranscript"] is True
-    assert len(r.json()["captions"]) == 2
+    caps = [{"id": "c1", "text": "Vanakkam friends", "start": 0.2, "end": 2.0, "x": 0.5, "y": 0.62, "maxWidth": 0.8,
+             "words": [{"text": "Vanakkam", "start": 0.2, "end": 1.2}, {"text": "friends", "start": 1.2, "end": 2.0}]},
+            {"id": "c2", "text": "Naan content\nsales-la work panren", "start": 2.0, "end": 5.0, "x": 0.5, "y": 0.62,
+             "maxWidth": 0.8}]
+    assert client.post("/api/captions/generate", json={}).status_code in (404, 405)  # speech recognition removed
 
     project = {"id": "p1", "name": "t", "ratio": "9:16", "media": media, "videoTrack": track,
                "musicTrack": [{"id": "m1", "mediaId": up["mediaId"], "trackStart": 1, "in": 0, "out": 3, "volume": 0.3}],

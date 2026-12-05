@@ -121,59 +121,6 @@ class Project(BaseModel):
 
 # ---- Request bodies -------------------------------------------------------
 
-class SpellingStyle(BaseModel):
-    zh: Literal["zh", "l"] = "zh"            # ழ -> Tamizh | Tamil
-    longVowel: Literal["double", "single"] = "double"  # Paadal | Padal
-    cha: Literal["ch", "s"] = "ch"           # ச -> cheyyalam | seyyalam
-    verb: Literal["panren", "pannuren"] = "panren"
-
-
-class WordListEntry(BaseModel):
-    hears: str
-    write: str
-
-
-class GenerateOptions(BaseModel):
-    language: Literal["tanglish", "tamil", "english"] = "tanglish"
-    maxLines: int = Field(2, ge=1, le=2)
-    charsPerLine: int = Field(20, ge=6, le=60)
-    wordsPerCaption: Literal["short", "sentence", "one"] = "short"
-    wordHighlight: bool = True
-    autoKeywords: bool = False
-    autoEmoji: bool = False
-    ratio: Literal["16:9", "9:16", "1:1"] = "9:16"
-    style: Optional[CaptionStyle] = None
-    # full = normal captions; keyphrases = 1 short phrase every 3–6 s for text layers
-    mode: Literal["full", "keyphrases"] = "full"
-
-
-class ProjectTimeline(BaseModel):
-    media: list[MediaItem]
-    videoTrack: list[Clip]
-
-
-class GenerateRequest(BaseModel):
-    projectTimeline: ProjectTimeline
-    options: GenerateOptions = Field(default_factory=GenerateOptions)
-    spellingStyle: SpellingStyle = Field(default_factory=SpellingStyle)
-    wordList: list[WordListEntry] = []
-
-
-class SyncRequest(BaseModel):
-    lines: list[str]
-    mediaId: Optional[str] = None
-    projectTimeline: Optional[ProjectTimeline] = None
-    ratio: Literal["16:9", "9:16", "1:1"] = "9:16"
-    style: Optional[CaptionStyle] = None
-
-
-class ConvertRequest(BaseModel):
-    texts: list[str]
-    to: Literal["tanglish", "tamil"]
-    spellingStyle: SpellingStyle = Field(default_factory=SpellingStyle)
-    wordList: list[WordListEntry] = []
-
-
 class ExportExtras(BaseModel):
     srt: bool = False
     txt: bool = False

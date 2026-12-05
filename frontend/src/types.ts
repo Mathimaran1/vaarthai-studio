@@ -124,15 +124,6 @@ export type ProjectMeta = {
   createdAt: string;
 };
 
-export type SpellingStyle = {
-  zh: 'zh' | 'l';
-  longVowel: 'double' | 'single';
-  cha: 'ch' | 's';
-  verb: 'panren' | 'pannuren';
-};
-
-export type WordListEntry = { hears: string; write: string };
-
 export type Selection =
   | { kind: 'caption'; id: string }
   | { kind: 'video'; id: string }

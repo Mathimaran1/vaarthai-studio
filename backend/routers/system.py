@@ -5,23 +5,18 @@ import json
 
 from fastapi import APIRouter, Body, HTTPException
 
-from config import MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS, MOCK_WHISPER, OLLAMA_MODEL, PROJECTS_DIR, WHISPER_MODEL
+from config import MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS, PROJECTS_DIR
 from jobs import get_job
-from services import ffmpeg_service, media_store, tanglish_service, whisper_service
+from services import ffmpeg_service, media_store
 
 router = APIRouter(prefix="/api", tags=["system"])
 
 
 @router.get("/system/check")
 def check():
-    ollama = tanglish_service.ollama_status()
     return {
         "ffmpeg": ffmpeg_service.available(),
-        "whisper": whisper_service.available(),
-        "ollama": ollama["running"],
-        "ollamaModelReady": ollama["modelReady"],
         "premium": ffmpeg_service.node_available(),
-        "models": {"whisper": WHISPER_MODEL + (" (demo mode)" if MOCK_WHISPER else ""), "llm": OLLAMA_MODEL},
         "limits": {"maxSeconds": MAX_VIDEO_SECONDS, "maxBytes": MAX_UPLOAD_BYTES},
     }
 

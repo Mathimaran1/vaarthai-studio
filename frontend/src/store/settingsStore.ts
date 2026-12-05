@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CaptionStyle, SpellingStyle, WordListEntry } from '../types';
+import type { CaptionStyle } from '../types';
 import { BUILTIN_PRESETS } from '../lib/presets';
 import { PREMIUM_PRESETS, type Preset } from '../../../shared/premiumPresets.ts';
 import { defaultSize } from '../lib/projectOps';
@@ -23,8 +23,6 @@ export type CaptionDefaults = {
 export type Brand = { handle: string; subtitle: string; logo: string; logoUrl: string; cta: string };
 
 type SettingsState = {
-  spelling: SpellingStyle;
-  wordList: WordListEntry[];
   defaults: CaptionDefaults;
   previewQuality: 540 | 720 | 0; // 0 = original file
   userPresets: Record<string, CaptionStyle>;
@@ -40,9 +38,6 @@ type SettingsState = {
   /** Volume for auto sound effects on cuts and transitions (0–1). */
   autoSfxVolume: number;
   setAutoSfxVolume: (v: number) => void;
-  setSpelling: (patch: Partial<SpellingStyle>) => void;
-  addWord: (w: WordListEntry) => void;
-  removeWord: (i: number) => void;
   setDefaults: (patch: Partial<CaptionDefaults>) => void;
   setPreviewQuality: (q: 540 | 720 | 0) => void;
   savePreset: (name: string, style: CaptionStyle) => void;
@@ -52,8 +47,6 @@ type SettingsState = {
 export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
-      spelling: { zh: 'zh', longVowel: 'double', cha: 'ch', verb: 'panren' },
-      wordList: [{ hears: 'vaarthai studio', write: 'Vaarthai Studio' }],
       defaults: {
         maxLines: 2, charsPerLine: 20, preset: 'Bold', exportQuality: '1080p', exportFps: 30,
         wordHighlight: true, safeZones: false, snap: true,
@@ -69,12 +62,6 @@ export const useSettings = create<SettingsState>()(
       saveUserPremium: (p) => set((s) => ({ userPremium: [...s.userPremium.filter((x) => x.id !== p.id), p] })),
       deleteUserPremium: (id) => set((s) => ({ userPremium: s.userPremium.filter((x) => x.id !== id), defaultPremium: s.defaultPremium === id ? null : s.defaultPremium })),
       setDefaultPremium: (id) => set({ defaultPremium: id }),
-      setSpelling: (patch) => set((s) => ({ spelling: { ...s.spelling, ...patch } })),
-      addWord: (w) =>
-        set((s) => ({
-          wordList: [...s.wordList.filter((x) => x.hears.toLowerCase() !== w.hears.toLowerCase()), w],
-        })),
-      removeWord: (i) => set((s) => ({ wordList: s.wordList.filter((_, k) => k !== i) })),
       setDefaults: (patch) => set((s) => ({ defaults: { ...s.defaults, ...patch } })),
       setPreviewQuality: (q) => set({ previewQuality: q }),
       savePreset: (name, style) => set((s) => ({ userPresets: { ...s.userPresets, [name]: { ...style, preset: name } } })),

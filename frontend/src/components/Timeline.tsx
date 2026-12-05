@@ -6,9 +6,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useEditor } from '../store/editorStore';
 import { beginGesture, endGesture, redo, undo, useHistory, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import { addCaptionAtPlayhead, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
+import { ADD_CAPTION_BLOCKED, addCaptionAtPlayhead, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
 import { PEAKS_PER_SECOND, usePeaks } from '../lib/peaks';
-import { MIN_CAPTION, addMusicAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
+import { MIN_CAPTION, addMusicAt, canAddCaptionAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import { useFilmstrip } from '../lib/thumbs';
 import { useViewport } from '../lib/useViewport';
@@ -45,11 +45,11 @@ export default function Timeline() {
   const zoom = useEditor((s) => s.zoom);
   const snap = useEditor((s) => s.snap);
   const selection = useEditor((s) => s.selection);
-  const previewCaptions = useEditor((s) => s.previewCaptions);
   const set = useEditor((s) => s.set);
   const seek = useEditor((s) => s.seek);
   const select = useEditor((s) => s.select);
   const playing = useEditor((s) => s.playing);
+  const canAddCap = useProjectStore((s) => (s.project ? canAddCaptionAt(s.project, time) : false));
   const previewQuality = useSettings((s) => s.previewQuality);
   const { canUndo, canRedo } = useHistory();
   const { compact } = useViewport();
@@ -397,7 +397,9 @@ export default function Timeline() {
         <span className="w-px h-4 bg-line2 mx-1" />
         <button type="button" aria-label="Split (S)" title="Split at playhead (S)" onClick={splitAtPlayhead} className={tb}><Icons.Split size={15} /></button>
         <button type="button" aria-label="Delete selected" title="Delete (Del)" onClick={deleteSelection} disabled={!selection} className={tb}><Icons.Trash size={15} /></button>
-        <button type="button" aria-label="Add caption at playhead" title="Add caption at playhead (C)" onClick={() => addCaptionAtPlayhead()} className={tb}><Icons.Text size={15} /></button>
+        <span title={canAddCap ? 'Add caption at playhead (C)' : ADD_CAPTION_BLOCKED} className="inline-flex">
+          <button type="button" aria-label="Add caption at playhead" disabled={!canAddCap} onClick={() => addCaptionAtPlayhead()} className={tb}><Icons.Text size={15} /></button>
+        </span>
         <div className="flex-1" />
         <button type="button" aria-pressed={snap} onClick={() => set({ snap: !snap })} title="Snap to playhead and edges"
           className={`h-8 px-2.5 rounded-md font-semibold ${snap ? 'bg-sel text-mint' : 'text-muted hover:text-ink'}`}>Snap</button>
@@ -488,13 +490,6 @@ export default function Timeline() {
                   </div>
                 );
               })}
-              {/* Captions streaming in from Auto captions */}
-              {previewCaptions.map((c) => (
-                <div key={`p-${c.id}`} aria-hidden="true" className="absolute rounded-md border border-dashed border-mint/60 bg-capblock/50 text-[11px] text-[#fbe3ec]/80 flex items-center overflow-hidden whitespace-nowrap pointer-events-none"
-                  style={{ left: c.start * zoom, width: Math.max(4, (c.end - c.start) * zoom - 2), height: capH }}>
-                  {(c.end - c.start) * zoom > 60 && <span className="px-2 truncate">{c.text.replace(/\n/g, ' ')}</span>}
-                </div>
-              ))}
             </div>
 
             {overlayTracks.map((t) => <LayerRow key={t.id} track={t} h={LROW.overlay} zoom={zoom} timeAt={timeAt} snapT={snapT} />)}

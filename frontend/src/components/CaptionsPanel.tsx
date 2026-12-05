@@ -1,53 +1,253 @@
-// Captions views (CapCut-style sub-menu): Auto captions · Local captions ·
-// Paste script · Caption list.
+// Captions views: Paste text · Upload file · Caption list.
+// Captions come from pasted text or a caption file (.srt, .vtt, .txt). SRT/VTT keep their own times; plain text is
+// timed with Tap to sync (default) or Spread evenly. Adding captions to a project that has some asks
+// "Replace existing captions?" first, and the replace is one undo step.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { create } from 'zustand';
 import { useEditor, type CaptionsTab } from '../store/editorStore';
 import { beginGesture, endGesture, useProjectStore } from '../store/projectStore';
-import { defaultCaptionStyle, useSettings } from '../store/settingsStore';
-import {
-  ApiError, cancelJob, generateCaptions, pollJob, syncCaptions, type GenerateOptions, type GenerateResult, type KeyPhrase,
-} from '../lib/api';
-import { parseCaptions, type ParsedCaption } from '../lib/parseCaptions';
+import { defaultCaptionStyle } from '../store/settingsStore';
+import { parseCaptions, type ParsedCaption, type ParseResult } from '../lib/parseCaptions';
 import { defaultY } from '../lib/presets';
-import { distributeWords, fixOverlaps, mergeCaptions, overlappingIds, setCaptionText, sortCaptions, uid, videoDuration } from '../lib/projectOps';
+import {
+  fixOverlaps, overlappingIds, round, setCaptionText, sortCaptions, spreadEvenly, tapSyncTimes, uid, videoDuration,
+} from '../lib/projectOps';
 import { formatTenths } from '../lib/time';
-import type { Caption, Project } from '../types';
-import { Check, Icons, ProgressBar, Segmented } from './ui';
+import type { Caption } from '../types';
+import { Icons, Segmented } from './ui';
 import { askReplaceExisting, useReplaceDialog } from '../lib/replaceDialog';
-import { addLayer, newTextLayer, pruneTracks } from '../lib/layerOps';
+import { applyCaptions } from '../lib/editorActions';
 
 export const CAPTION_VIEWS: [CaptionsTab, string][] = [
-  ['auto', 'Auto captions'], ['local', 'Local captions'], ['paste', 'Paste script'], ['list', 'Caption list'],
+  ['paste', 'Paste text'], ['upload', 'Upload file'], ['list', 'Caption list'],
 ];
+
+const sel = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
+
+// ---------------------------------------------------------------------------
+// Flow: replace prompt -> (plain text) timing choice -> tap to sync
+// ---------------------------------------------------------------------------
+
+type Step = null | { kind: 'timing'; lines: string[] } | { kind: 'tap'; lines: string[] };
+const useFlow = create<{ step: Step }>(() => ({ step: null }));
+
+function makeCaption(text: string, start: number, end: number, words?: Caption['words']): Caption {
+  const p = useProjectStore.getState().project!;
+  return {
+    id: uid('c'), text, start: round(start), end: round(end), x: 0.5, y: defaultY(p.ratio), maxWidth: 0.8,
+    script: 'tanglish', style: { ...defaultCaptionStyle(p.ratio) }, words,
+  };
+}
+
+function afterAdd(n: number) {
+  const ed = useEditor.getState();
+  ed.toast({ kind: 'success', text: `Added ${n} caption${n === 1 ? '' : 's'}` });
+  ed.set({ captionsTab: 'list' });
+}
+
+/** Paste / Upload entry point. Returns false when there was nothing to add or the user cancelled. */
+async function addFrom(r: ParseResult): Promise<boolean> {
+  const ed = useEditor.getState();
+  if (!r.captions.length) {
+    ed.toast({ kind: 'error', text: 'No captions found.' });
+    return false;
+  }
+  const choice = await askReplaceExisting(useProjectStore.getState().project!.captions.length);
+  if (!choice) return false;
+  if (r.timed) {
+    const words = (c: ParsedCaption) => c.words?.map((w) => ({ text: w.text, start: w.start, end: w.end }));
+    afterAdd(applyCaptions(r.captions.map((c) => makeCaption(c.text, c.start!, c.end!, words(c)))));
+  } else {
+    useFlow.setState({ step: { kind: 'timing', lines: r.captions.map((c) => c.text) } });
+  }
+  return true;
+}
 
 function ReplaceDialog() {
   const { count, resolve } = useReplaceDialog();
   if (!resolve) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label="Replace existing captions">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label="Replace existing captions?"
+      onKeyDown={(e) => { if (e.key === 'Escape') resolve(null); }}>
       <div className="w-[380px] bg-raised border border-line2 rounded-[14px] p-[22px] flex flex-col gap-3 text-[13px]">
-        <h3 className="text-sm font-semibold">This project already has {count} caption{count === 1 ? '' : 's'}</h3>
-        <p className="text-muted">Replace them with the new ones, or keep both? Keeping both can put two caption layers on screen at once.</p>
+        <h3 className="m-0 text-sm font-semibold">Replace existing captions?</h3>
+        <p className="m-0 text-muted">This project already has {count} caption{count === 1 ? '' : 's'}. They will be replaced by the new ones. You can undo this with Ctrl+Z.</p>
         <div className="flex gap-2 justify-end">
           <button type="button" className="h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel" onClick={() => resolve(null)}>Cancel</button>
-          <button type="button" className="h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel" onClick={() => resolve('keep')}>Keep both</button>
-          <button type="button" autoFocus className="btn-primary h-8 px-3 text-xs" onClick={() => resolve('replace')}>Replace existing captions</button>
+          <button type="button" autoFocus className="btn-primary h-8 px-3 text-xs" onClick={() => resolve('replace')}>Replace</button>
         </div>
       </div>
     </div>
   );
 }
 
+function TimingDialog({ lines }: { lines: string[] }) {
+  const dur = useProjectStore((s) => (s.project ? videoDuration(s.project) : 0));
+  const [mode, setMode] = useState<'tap' | 'spread'>(dur > 0 ? 'tap' : 'spread');
+  const [start, setStart] = useState(0);
+  const [end, setEnd] = useState(round(dur > 0 ? dur : lines.length * 2));
+  const close = () => useFlow.setState({ step: null });
+  const valid = mode === 'tap' ? dur > 0 : end - start >= 0.3 * lines.length && start >= 0;
+  const go = () => {
+    if (!valid) return;
+    if (mode === 'tap') {
+      useFlow.setState({ step: { kind: 'tap', lines } });
+      return;
+    }
+    const times = spreadEvenly(lines.length, start, end);
+    afterAdd(applyCaptions(lines.map((t, i) => makeCaption(t, times[i].start, times[i].end))));
+    close();
+  };
+  const num = 'h-8 w-full rounded-md bg-field px-2 text-[13px] tabular-nums';
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label="Time your captions"
+      onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+      <div className="w-[400px] bg-raised border border-line2 rounded-[14px] p-[22px] flex flex-col gap-3 text-[13px]">
+        <h3 className="m-0 text-sm font-semibold">Time {lines.length} caption{lines.length === 1 ? '' : 's'}</h3>
+        <label className={`flex gap-2.5 items-start rounded-lg p-2.5 cursor-pointer ${mode === 'tap' ? 'bg-sel ring-1 ring-mint/60' : 'bg-bg'} ${dur > 0 ? '' : 'opacity-50'}`}>
+          <input type="radio" name="timing" checked={mode === 'tap'} disabled={dur <= 0} onChange={() => setMode('tap')} className="mt-0.5" />
+          <span className="flex flex-col gap-0.5"><span className="font-semibold">Tap to sync</span>
+            <span className="text-muted text-xs">The video plays. Press Space when each line starts.{dur > 0 ? '' : ' Add a video first.'}</span></span>
+        </label>
+        <label className={`flex gap-2.5 items-start rounded-lg p-2.5 cursor-pointer ${mode === 'spread' ? 'bg-sel ring-1 ring-mint/60' : 'bg-bg'}`}>
+          <input type="radio" name="timing" checked={mode === 'spread'} onChange={() => setMode('spread')} className="mt-0.5" />
+          <span className="flex flex-col gap-0.5 flex-1"><span className="font-semibold">Spread evenly</span>
+            <span className="text-muted text-xs">Every line gets the same time between start and end.</span>
+            {mode === 'spread' && (
+              <span className="grid grid-cols-2 gap-2 mt-1.5">
+                <span className="flex flex-col gap-1 text-muted text-xs">Start (s)
+                  <input aria-label="Start (seconds)" type="number" min={0} step={0.1} value={start} onChange={(e) => setStart(Math.max(0, Number(e.target.value)))} className={num} /></span>
+                <span className="flex flex-col gap-1 text-muted text-xs">End (s)
+                  <input aria-label="End (seconds)" type="number" min={0} max={dur > 0 ? dur : undefined} step={0.1} value={end}
+                    onChange={(e) => setEnd(dur > 0 ? Math.min(dur, Number(e.target.value)) : Number(e.target.value))} className={num} /></span>
+              </span>
+            )}
+          </span>
+        </label>
+        {mode === 'spread' && !valid && <p className="m-0 text-[#ffb4b4] text-xs">End must be after start, with at least 0.3 s per line.</p>}
+        <div className="flex gap-2 justify-end">
+          <button type="button" className="h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel" onClick={close}>Cancel</button>
+          <button type="button" autoFocus disabled={!valid} className="btn-primary h-8 px-3 text-xs" onClick={go}>{mode === 'tap' ? 'Start tapping' : 'Add captions'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Tap to sync: the video plays; Space (or the big button) marks when the shown line starts. */
+function TapSync({ lines }: { lines: string[] }) {
+  const time = useEditor((s) => s.time);
+  const playing = useEditor((s) => s.playing);
+  const rate = useEditor((s) => s.playbackRate);
+  const dur = useProjectStore((s) => (s.project ? videoDuration(s.project) : 0));
+  const [taps, setTaps] = useState<number[]>([]);
+  const tapsRef = useRef(taps);
+  tapsRef.current = taps;
+  const ended = dur > 0 && time >= dur - 0.05;
+  const allDone = taps.length >= lines.length;
+
+  useEffect(() => {
+    const ed = useEditor.getState();
+    ed.seek(0);
+    ed.set({ playing: true, playbackRate: 1, selection: null });
+    return () => useEditor.getState().set({ playing: false, playbackRate: 1 });
+  }, []);
+
+  const close = () => useFlow.setState({ step: null });
+  const tap = () => {
+    const ed = useEditor.getState();
+    const cur = tapsRef.current;
+    if (cur.length >= lines.length || (dur > 0 && ed.time >= dur)) return;
+    if (cur.length && ed.time <= cur[cur.length - 1] + 0.05) return; // double tap
+    if (!ed.playing) ed.set({ playing: true });
+    setTaps([...cur, round(ed.time)]);
+  };
+  const back = () => {
+    const cur = tapsRef.current;
+    if (!cur.length) return;
+    const ed = useEditor.getState();
+    ed.seek(Math.max(0, cur[cur.length - 1] - 1));
+    ed.set({ playing: true });
+    setTaps(cur.slice(0, -1));
+  };
+  const finish = () => {
+    const cur = tapsRef.current;
+    if (!cur.length) return close();
+    const times = tapSyncTimes(cur, dur);
+    useEditor.getState().set({ playing: false });
+    const n = applyCaptions(times.map((t, i) => makeCaption(lines[i], t.start, t.end)));
+    close();
+    afterAdd(n);
+    if (n < lines.length) useEditor.getState().toast({ kind: 'info', text: `${lines.length - n} line${lines.length - n === 1 ? ' was' : 's were'} not tapped and not added.` });
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
+  const tapRef = useRef(tap);
+  tapRef.current = tap;
+  const backRef = useRef(back);
+  backRef.current = back;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!['Space', 'Backspace', 'Escape', 'Enter'].includes(e.code)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Space') tapRef.current();
+      else if (e.code === 'Backspace') backRef.current();
+      else if (e.code === 'Escape') close();
+      else if (tapsRef.current.length) finishRef.current();
+    };
+    window.addEventListener('keydown', onKey, true); // before the editor's own shortcuts
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
+
+  const cur = lines[taps.length];
+  const next = lines[taps.length + 1];
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 h-[44vh] min-h-[260px] bg-bg/95 border-t border-line2 backdrop-blur flex flex-col items-center justify-center gap-3 p-4"
+      role="dialog" aria-label="Tap to sync">
+      <div className="flex items-center gap-3 text-xs text-muted">
+        <span className="tabular-nums">Line {Math.min(taps.length + 1, lines.length)} / {lines.length}</span>
+        <span className="tabular-nums">{formatTenths(time)}{dur > 0 ? ` / ${formatTenths(dur)}` : ''}</span>
+        <Segmented label="Playback speed" size="sm" value={rate} onChange={(v) => useEditor.getState().set({ playbackRate: v })}
+          options={[{ value: 0.75, label: '0.75x' }, { value: 1, label: '1x' }]} />
+      </div>
+      {!allDone ? (
+        <>
+          <p className="m-0 text-[28px] leading-tight font-bold text-center whitespace-pre-line max-w-[900px]" aria-live="polite">{cur}</p>
+          <p className="m-0 text-base text-muted text-center whitespace-pre-line max-w-[900px] min-h-[1.5em]">{next ? `Next: ${next}` : 'Last line'}</p>
+        </>
+      ) : (
+        <p className="m-0 text-lg font-semibold">All {lines.length} lines timed.</p>
+      )}
+      {ended && !allDone && <p className="m-0 text-[#f3d98a] text-xs">The video ended. {lines.length - taps.length} line{lines.length - taps.length === 1 ? ' is' : 's are'} not timed: press Backspace to go back, or add the timed ones.</p>}
+      <div className="flex items-center gap-2">
+        {!allDone && !ended && (
+          <button type="button" onClick={tap} className="btn-primary h-14 px-10 text-base">{taps.length ? 'Next line starts' : 'Line starts'} <kbd className="ml-2 text-xs opacity-70">Space</kbd></button>
+        )}
+        {!playing && !allDone && !ended && taps.length > 0 && <span className="text-faint text-xs">Paused</span>}
+        {(allDone || ended) && taps.length > 0 && (
+          <button type="button" autoFocus onClick={finish} className="btn-primary h-11 px-6 text-sm">Add {taps.length} caption{taps.length === 1 ? '' : 's'} to the timeline <kbd className="ml-2 text-xs opacity-70">Enter</kbd></button>
+        )}
+      </div>
+      <p className="m-0 text-faint text-xs">Space: line starts · Backspace: back one line · Esc: cancel{taps.length ? ' · Enter: add what is timed' : ''}</p>
+      <button type="button" onClick={close} className="absolute top-3 right-3 h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel">Cancel</button>
+    </div>
+  );
+}
+
 export default function CaptionsPanel() {
   const tab = useEditor((s) => s.captionsTab);
+  const step = useFlow((s) => s.step);
+  useEffect(() => () => useFlow.setState({ step: null }), []);
   return (
     <div className="p-3 flex flex-col gap-2 text-[13px]">
       <ReplaceDialog />
-      {tab === 'auto' && <AutoCaptions />}
-      {tab === 'local' && <LocalCaptions />}
-      {tab === 'paste' && <PasteScript />}
+      {step?.kind === 'timing' && <TimingDialog lines={step.lines} />}
+      {step?.kind === 'tap' && <TapSync lines={step.lines} />}
+      {tab === 'paste' && <PasteText />}
+      {tab === 'upload' && <UploadFile />}
       {tab === 'list' && <CaptionList />}
     </div>
   );
@@ -61,227 +261,47 @@ const Title = ({ children, help }: { children: string; help?: string }) => (
 );
 
 // ---------------------------------------------------------------------------
-// Shared: add parsed captions to the project (one undo step)
+// Paste text
 // ---------------------------------------------------------------------------
 
-const timeline = (p: Project) => ({ media: p.media, videoTrack: p.videoTrack });
-
-/** Turn parsed captions into project captions, syncing timing when asked. */
-async function addParsed(parsed: ParsedCaption[], timed: boolean, opts: { sync: boolean; clear: boolean }): Promise<number> {
-  const store = useProjectStore.getState();
-  const p = store.project!;
-  const style = defaultCaptionStyle(p.ratio);
-  const y = defaultY(p.ratio);
-  const make = (text: string, start: number, end: number, words?: Caption['words']): Caption => ({
-    id: uid('c'), text, start, end, x: 0.5, y, maxWidth: 0.8, script: 'tanglish', style: { ...style }, words,
-  });
-  let caps: Caption[];
-  const exact = timed && parsed.length > 0 && parsed.every((c) => c.words?.length);
-  if (exact) {
-    // Word-timing list: use the given times as they are (no re-sync), word-by-word highlight included.
-    caps = parsed.map((c) => make(c.text, c.start!, c.end!, c.words!.map((w) => ({ text: w.text, start: w.start, end: w.end }))));
-  } else if (opts.sync && p.videoTrack.length) {
-    const res = await syncCaptions({ lines: parsed.map((c) => c.text), projectTimeline: timeline(p), ratio: p.ratio });
-    caps = res.captions.map((c) => make(c.text, c.start, c.end, c.words));
-  } else if (timed) {
-    caps = parsed.map((c) => make(c.text, c.start ?? 0, c.end ?? (c.start ?? 0) + 2, style.wordHighlight ? distributeWords(c.text.split(/\s+/).filter(Boolean), c.start ?? 0, c.end ?? 2) : undefined));
-  } else {
-    // No timing and no sync: spread evenly over the video by text length.
-    const total = Math.max(videoDuration(p), parsed.length * 1.5);
-    const weights = parsed.map((c) => Math.max(4, c.text.length));
-    const sum = weights.reduce((a, b) => a + b, 0);
-    let t = 0;
-    caps = parsed.map((c, i) => {
-      const d = (total * weights[i]) / sum;
-      const cap = make(c.text, +t.toFixed(3), +(t + d).toFixed(3));
-      t += d;
-      return style.wordHighlight ? { ...cap, words: distributeWords(c.text.split(/\s+/).filter(Boolean), cap.start, cap.end) } : cap;
-    });
-  }
-  // Captions live on one lane: resolve any overlap with existing captions.
-  store.update((q) => ({ ...q, captions: mergeCaptions(q.captions, caps, opts.clear ? 'replace' : 'keep') }));
-  return caps.length;
-}
-
-function useAfterAdd() {
-  const set = useEditor((s) => s.set);
-  const toast = useEditor((s) => s.toast);
-  return (n: number) => {
-    toast({ kind: 'success', text: `Added ${n} caption${n === 1 ? '' : 's'}` });
-    set({ captionsTab: 'list' });
+function PasteText() {
+  const [text, setText] = useState('');
+  const parsed = useMemo(() => parseCaptions(text), [text]);
+  const add = async () => {
+    if (await addFrom(parsed)) setText('');
   };
-}
-
-const sel = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
-
-// ---------------------------------------------------------------------------
-// Auto captions
-// ---------------------------------------------------------------------------
-
-function AutoCaptions() {
-  const defaults = useSettings((s) => s.defaults);
-  const spelling = useSettings((s) => s.spelling);
-  const wordList = useSettings((s) => s.wordList);
-  const hasVideo = useProjectStore((s) => (s.project?.videoTrack.length ?? 0) > 0);
-  const edSet = useEditor((s) => s.set);
-  const toast = useEditor((s) => s.toast);
-  const afterAdd = useAfterAdd();
-  const [more, setMore] = useState(false);
-  const [o, setO] = useState({
-    language: 'tanglish' as GenerateOptions['language'],
-    maxLines: defaults.maxLines as number,
-    charsPerLine: defaults.charsPerLine,
-    wordsPerCaption: 'short' as GenerateOptions['wordsPerCaption'],
-    wordHighlight: defaults.wordHighlight,
-    autoKeywords: true,
-    autoEmoji: false,
-    clear: true,
-    mode: 'full' as 'full' | 'keyphrases',
-  });
-  const [running, setRunning] = useState<{ jobId: string; progress: number; step: string } | null>(null);
-  const abort = useRef<AbortController | null>(null);
-
-  useEffect(() => () => {
-    abort.current?.abort();
-    useEditor.getState().set({ previewCaptions: [] });
-  }, []);
-
-  async function run() {
-    const p = useProjectStore.getState().project!;
-    // Ask first (not after minutes of listening): never silently add a second caption layer.
-    let replaceMode: 'replace' | 'keep' = 'replace';
-    if (o.mode === 'full') {
-      const choice = await askReplaceExisting(p.captions.length);
-      if (!choice) return;
-      replaceMode = choice;
-    } else if (!o.clear) replaceMode = 'keep';
-    const base = defaultCaptionStyle(p.ratio);
-    const style = { ...base, wordHighlight: o.wordHighlight };
-    try {
-      const { jobId } = await generateCaptions({
-        projectTimeline: timeline(p),
-        options: { ...o, ratio: p.ratio, style, charsPerLine: Math.max(6, Math.min(60, o.charsPerLine || 20)) },
-        spellingStyle: spelling,
-        wordList,
-      });
-      setRunning({ jobId, progress: 0, step: 'Starting' });
-      abort.current = new AbortController();
-      const job = await pollJob<GenerateResult>(jobId, (j) => {
-        setRunning({ jobId, progress: j.progress, step: j.step });
-        // Show caption blocks on the timeline as Whisper finds them.
-        if (j.partial?.captions) edSet({ previewCaptions: j.partial.captions });
-      }, abort.current.signal, 800);
-      edSet({ previewCaptions: [] });
-      if (job.status === 'done' && job.result && o.mode === 'keyphrases') {
-        const phrases = (job.result as GenerateResult & { phrases?: KeyPhrase[] }).phrases ?? [];
-        const n = addKeyPhraseLayers(phrases, o.clear);
-        job.result.warnings.forEach((w) => toast({ kind: 'info', text: w }));
-        toast({ kind: n ? 'success' : 'info', text: n ? `Added ${n} key-phrase text layers. Edit them in the Text tracks above the captions.` : 'No key phrases found.' });
-      } else if (job.status === 'done' && job.result) {
-        const caps = job.result.captions;
-        useProjectStore.getState().update((q) => ({ ...q, captions: mergeCaptions(q.captions, caps, replaceMode === 'replace' ? 'replace' : 'keep') }));
-        job.result.warnings.forEach((w) => toast({ kind: 'info', text: w, action: w.includes('ollama serve') ? { label: 'Try again', run: () => void run() } : undefined }));
-        afterAdd(caps.length);
-      } else if (job.status === 'error' && job.error) {
-        showError(new ApiError(job.error.code, job.error.message));
-      }
-    } catch (e) {
-      showError(e);
-    } finally {
-      edSet({ previewCaptions: [] });
-      setRunning(null);
-    }
-  }
-
-  function showError(e: unknown) {
-    if (!(e instanceof ApiError)) return toast({ kind: 'error', text: String(e) });
-    if (e.code === 'aborted') return;
-    if (e.code === 'no_speech') {
-      toast({ kind: 'error', text: e.message, action: { label: 'Paste captions instead', run: () => edSet({ captionsTab: 'paste' }) } });
-    } else if (['ollama_down', 'ollama_model', 'model_download'].includes(e.code)) {
-      toast({ kind: 'error', text: e.message, action: { label: 'Try again', run: () => void run() } });
-    } else toast({ kind: 'error', text: e.message });
-  }
-
   return (
     <>
-      <Title help="Listens to your video and writes Tanglish captions: Tamil in English letters, English words kept as they are.">Auto captions</Title>
-      <Segmented label="Caption mode" size="sm" value={o.mode} onChange={(v) => setO({ ...o, mode: v })}
-        options={[{ value: 'full', label: 'Full' }, { value: 'keyphrases', label: 'Key phrases only' }]} />
-      {o.mode === 'keyphrases' && <p className="m-0 -mt-1 text-faint text-[11px] leading-snug">Picks one short phrase (2–6 words) every 3–6 s and shows it as a Hook stack, or a Big number when it has a number, in the top third.</p>}
-      {o.mode === 'keyphrases' && <Check checked={o.clear} onChange={(v) => setO({ ...o, clear: v })}>Replace earlier key phrases</Check>}
-
-      {running ? (
-        <div className="flex flex-col gap-2 bg-raised rounded-lg p-2.5" role="status">
-          <div className="flex justify-between gap-2 text-xs"><span className="leading-snug">{running.step || 'Working'}…</span><span className="text-mint tabular-nums font-semibold">{Math.round(running.progress * 100)}%</span></div>
-          <ProgressBar value={running.progress} />
-          <button type="button" className="btn-outline h-8 text-xs" onClick={() => void cancelJob(running.jobId)}>Cancel</button>
-        </div>
-      ) : (
-        <button type="button" disabled={!hasVideo} onClick={run} className="btn-primary h-10 text-sm">Create</button>
-      )}
-      {!hasVideo && <p className="m-0 text-[#ffb4b4] text-xs">Add a video to the timeline first.</p>}
-
-      <button type="button" aria-expanded={more} onClick={() => setMore((v) => !v)} className="flex items-center gap-1 text-xs text-muted hover:text-ink self-start">
-        More options <span aria-hidden="true" className={`transition-transform ${more ? 'rotate-180' : ''}`}>▾</span>
-      </button>
-      {more && (
-        <div className="flex flex-col gap-2.5 border-t border-line pt-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1 text-muted text-xs">Max lines
-              <select className={sel} value={o.maxLines} onChange={(e) => setO({ ...o, maxLines: Number(e.target.value) })}>
-                <option value={2}>2 lines</option>
-                <option value={1}>1 line</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-muted text-xs">Chars per line
-              <input type="number" min={6} max={60} className={sel} value={o.charsPerLine} onChange={(e) => setO({ ...o, charsPerLine: Number(e.target.value) })} />
-            </label>
-          </div>
-          <label className="flex flex-col gap-1 text-muted text-xs">Words per caption
-            <select className={sel} value={o.wordsPerCaption} onChange={(e) => setO({ ...o, wordsPerCaption: e.target.value as typeof o.wordsPerCaption })}>
-              <option value="short">Short (3–5 words)</option>
-              <option value="sentence">Full sentence</option>
-              <option value="one">One word at a time</option>
-            </select>
-          </label>
-          <Check checked={o.wordHighlight} onChange={(v) => setO({ ...o, wordHighlight: v })}>Word-by-word highlight</Check>
-          <Check checked={o.autoKeywords} onChange={(v) => setO({ ...o, autoKeywords: v })}>Auto-highlight keywords</Check>
-          <Check checked={o.autoEmoji} onChange={(v) => setO({ ...o, autoEmoji: v })}>Add emoji automatically</Check>
-          <p className="m-0 text-faint text-xs">Spelling follows your Tanglish style in <Link to="/settings" className="text-mint">Settings</Link>.</p>
-        </div>
-      )}
+      <Title help={'One line = one caption. Use " / " or "|" for a line break inside a caption. SRT and VTT keep their own times.'}>Paste text</Title>
+      <label className="sr-only" htmlFor="paste-script">Caption text</label>
+      <textarea id="paste-script" rows={9} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Vanakkam friends\nNaan content sales-la / work panren\nIndha video-la oru tip solren'}
+        className="rounded-lg bg-field text-ink p-2.5 leading-relaxed resize-y placeholder:text-[#6b6b75]" />
+      <span className="text-faint text-xs" aria-live="polite">{parsed.captions.length} caption{parsed.captions.length === 1 ? '' : 's'}{parsed.format !== 'plain' ? ` · ${parsed.format === 'words' ? 'word timings' : parsed.format.toUpperCase()} detected, times kept` : ''}</span>
+      <button type="button" disabled={!parsed.captions.length} onClick={() => void add()} className="btn-primary h-10 text-sm">Add captions</button>
     </>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Local captions (import file)
+// Upload file
 // ---------------------------------------------------------------------------
 
-function LocalCaptions() {
-  const [sync, setSync] = useState(true);
+function UploadFile() {
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const toast = useEditor((s) => s.toast);
-  const afterAdd = useAfterAdd();
 
   async function handle(file: File) {
     if (!/\.(txt|srt|vtt)$/i.test(file.name)) {
-      toast({ kind: 'error', text: 'Please choose a .txt, .srt or .vtt file.' });
+      toast({ kind: 'error', text: 'Please choose a .srt, .vtt or .txt file.' });
       return;
     }
     setBusy(true);
     try {
       const r = parseCaptions(await file.text());
-      if (!r.captions.length) {
-        toast({ kind: 'error', text: `No captions found in ${file.name}.` });
-        return;
-      }
-      const choice = await askReplaceExisting(useProjectStore.getState().project!.captions.length);
-      if (!choice) return;
-      afterAdd(await addParsed(r.captions, r.timed, { sync, clear: choice === 'replace' }));
+      if (!r.captions.length) toast({ kind: 'error', text: `No captions found in ${file.name}.` });
+      else await addFrom(r);
     } catch (e) {
       toast({ kind: 'error', text: e instanceof Error ? e.message : 'Import failed' });
     } finally {
@@ -291,59 +311,17 @@ function LocalCaptions() {
 
   return (
     <>
-      <Title help="Import a caption file. Times in .srt/.vtt are kept unless you sync to the audio.">Local captions</Title>
+      <Title help="SRT and VTT keep their own times. In .txt files each line is one caption; you then choose how to time them.">Upload file</Title>
       <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) void handle(f); }}
         className={`border border-dashed rounded-lg px-3 py-5 flex flex-col items-center gap-1.5 text-center ${over ? 'border-mint bg-[#14201c]' : 'border-line3'}`}>
         <Icons.Upload size={22} strokeWidth={1.8} className="text-mint" />
         <span className="font-semibold">Drop a caption file here</span>
-        <span className="text-muted text-xs">.txt, .srt or .vtt (word-timing lists too)</span>
-        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="btn-soft mt-1 h-8 px-3 text-xs font-normal">{busy ? 'Importing…' : 'Browse files'}</button>
-        <input ref={fileRef} type="file" accept=".txt,.srt,.vtt,text/plain" className="sr-only" tabIndex={-1} aria-hidden="true"
+        <span className="text-muted text-xs">.srt, .vtt or .txt</span>
+        <button type="button" disabled={busy} onClick={() => fileRef.current?.click()} className="btn-soft mt-1 h-8 px-3 text-xs font-normal">{busy ? 'Reading…' : 'Browse files'}</button>
+        <input ref={fileRef} type="file" accept=".srt,.vtt,.txt,text/plain,text/vtt" className="sr-only" tabIndex={-1} aria-hidden="true"
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void handle(f); }} />
       </div>
-      <p className="m-0 text-muted text-xs leading-snug">In .txt files leave a blank line between captions; lines without one stay in the same caption.</p>
-      <Check checked={sync} onChange={setSync}>Sync timing to audio</Check>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Paste script
-// ---------------------------------------------------------------------------
-
-function PasteScript() {
-  const [text, setText] = useState('');
-  const [sync, setSync] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const toast = useEditor((s) => s.toast);
-  const afterAdd = useAfterAdd();
-  const parsed = useMemo(() => parseCaptions(text), [text]);
-
-  async function add() {
-    if (!parsed.captions.length) return;
-    setBusy(true);
-    try {
-      const choice = await askReplaceExisting(useProjectStore.getState().project!.captions.length);
-      if (!choice) return;
-      afterAdd(await addParsed(parsed.captions, parsed.timed, { sync, clear: choice === 'replace' }));
-      setText('');
-    } catch (e) {
-      toast({ kind: 'error', text: e instanceof Error ? e.message : 'Could not add captions' });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <>
-      <Title help="Blank line between captions. Lines without a blank line stay in one caption.">Paste script</Title>
-      <label className="sr-only" htmlFor="paste-script">Script</label>
-      <textarea id="paste-script" rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'Vanakkam friends\n\nNaan content sales-la\nwork panren'}
-        className="rounded-lg bg-field text-ink p-2.5 leading-relaxed resize-y placeholder:text-[#6b6b75]" />
-      <span className="text-faint text-xs" aria-live="polite">{parsed.captions.length} caption{parsed.captions.length === 1 ? '' : 's'}{parsed.format === 'words' ? ` · word timings detected (${parsed.captions.reduce((n, c) => n + (c.words?.length ?? 0), 0)} words, exact times kept)` : parsed.format !== 'plain' ? ` · ${parsed.format.toUpperCase()} detected` : ''}</span>
-      {parsed.format !== 'words' && <Check checked={sync} onChange={setSync}>Sync timing to audio</Check>}
-      <button type="button" disabled={!parsed.captions.length || busy} onClick={add} className="btn-primary h-10 text-sm">{busy ? 'Syncing…' : 'Add captions'}</button>
     </>
   );
 }
@@ -387,7 +365,7 @@ function CaptionList() {
         </div>
       )}
       <input aria-label="Search captions" placeholder="Search captions…" value={q} onChange={(e) => setQ(e.target.value)} className={sel} />
-      {rows.length === 0 && <p className="text-muted m-0 text-xs">{captions.length ? 'No captions match.' : 'No captions yet. Use Auto captions, Local captions or Paste script.'}</p>}
+      {rows.length === 0 && <p className="text-muted m-0 text-xs">{captions.length ? 'No captions match.' : 'No captions yet. Use Paste text or Upload file.'}</p>}
       <div className="flex flex-col gap-1.5">
         {rows.map((c) => {
           const on = selection?.kind === 'caption' && selection.id === c.id;
@@ -412,33 +390,4 @@ function CaptionList() {
       </div>
     </>
   );
-}
-
-
-/** Key phrases → text layers (Big number when the phrase has a number, else Hook stack). */
-function addKeyPhraseLayers(phrases: KeyPhrase[], replace: boolean): number {
-  let n = 0;
-  useProjectStore.getState().update((p) => {
-    let q = replace ? pruneTracks({ ...p, layers: (p.layers ?? []).filter((l) => l.auto !== 'keyphrase') }) : p;
-    for (const ph of phrases) {
-      const words = ph.text.trim().split(/\s+/);
-      const num = words.findIndex((w) => /\d/.test(w));
-      let l;
-      if (num >= 0) {
-        l = newTextLayer('bignum', ph.start, { number: words[num], label: words.filter((_, i) => i !== num).join(' ') });
-      } else {
-        // Hook stack: small lead-in, BIG key words, small tail.
-        const big = words.length <= 2 ? words : words.slice(Math.max(0, words.length - 3), words.length - (words.length > 4 ? 1 : 0));
-        const bi = words.indexOf(big[0]);
-        l = newTextLayer('hook', ph.start, {
-          l1: words.slice(0, bi).join(' '), l2: big.join(' ').toUpperCase(), l3: words.slice(bi + big.length).join(' '),
-        });
-      }
-      l = { ...l, end: Math.max(l.start + 1.2, Math.min(ph.end, l.start + 3)), auto: 'keyphrase' };
-      q = addLayer(q, l, 'text');
-      n++;
-    }
-    return q;
-  });
-  return n;
 }

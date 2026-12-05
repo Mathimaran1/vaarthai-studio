@@ -35,11 +35,6 @@ export function SetupCheck() {
   );
   const tools = [
     { name: 'FFmpeg', ok: check?.ffmpeg, note: check ? (check.ffmpeg ? 'ready' : 'not found') : '…' },
-    { name: 'Whisper', ok: check?.whisper, note: check ? (check.whisper ? `${check.models.whisper} model` : 'not installed') : '…' },
-    {
-      name: 'Ollama', ok: check ? check.ollama && check.ollamaModelReady : undefined,
-      note: check ? (!check.ollama ? 'not running' : check.ollamaModelReady ? 'running' : `${check.models.llm} not downloaded`) : '…',
-    },
   ];
   return (
     <section aria-label="Setup check" className="card px-5 py-4 flex items-center gap-5 flex-wrap">
@@ -52,13 +47,7 @@ export function SetupCheck() {
         ))
       )}
       <div className="flex-1" />
-      {check && !check.ollama && (
-        <span className="text-[#ffb4b4]">Start Ollama: run <code className="bg-line px-1.5 py-0.5 rounded text-ink">ollama serve</code></span>
-      )}
-      {check && check.ollama && !check.ollamaModelReady && (
-        <span className="text-[#ffb4b4]">Run <code className="bg-line px-1.5 py-0.5 rounded text-ink">ollama pull {check.models.llm}</code></span>
-      )}
-      {(failed || (check && (!check.ollama || !check.ollamaModelReady || !check.ffmpeg || !check.whisper))) && (
+      {(failed || (check && !check.ffmpeg)) && (
         <button type="button" onClick={run} disabled={busy} className="btn-outline h-[34px] px-3.5 font-normal">
           {busy ? 'Checking…' : 'Check again'}
         </button>

@@ -3,11 +3,11 @@
 import { useEditor } from '../store/editorStore';
 import { getProject, useProjectStore } from '../store/projectStore';
 import { defaultCaptionStyle } from '../store/settingsStore';
-import type { CaptionStyle, Layer, MediaItem, Project } from '../types';
+import type { Caption, CaptionStyle, Layer, MediaItem, Project } from '../types';
 import { addLayer, addOverlayMedia, newMediaLayer, pruneTracks } from './layerOps';
 import { ApiError, getMedia, pollJob, uploadMedia } from './api';
 import {
-  addMusicAt, clipAt, clipDur, deleteClip, insertMediaAt, newCaption, placeNewCaptionAnywhere, retimeCaption, sortCaptions, splitCaption,
+  addMusicAt, canAddCaptionAt, replaceCaptions, clipAt, clipDur, deleteClip, insertMediaAt, newCaption, placeNewCaption, placeNewCaptionAnywhere, retimeCaption, sortCaptions, splitCaption, videoDuration,
   splitClip, trimClip, uid,
 } from './projectOps';
 
@@ -85,12 +85,34 @@ export function trimAtPlayhead() {
   }
 }
 
-/** Add a caption at the playhead without overlapping others (single lane). */
-export function addCaptionAtPlayhead(style?: CaptionStyle, text = 'New caption') {
+/** Replace all captions with `caps` (clamped to the video, one lane, fresh word timings) in ONE update = one undo
+ *  step. Used by Paste text, Upload file, Spread evenly and Tap to sync. Returns how many captions were added. */
+export function applyCaptions(caps: Caption[]): number {
   const p = getProject();
-  if (!p) return;
-  // Goes at the playhead if there's room, otherwise into the next free gap (never fails).
-  const slot = placeNewCaptionAnywhere(p.captions, ed().time, 2);
+  if (!p) return 0;
+  update((q) => ({ ...q, captions: replaceCaptions(caps, videoDuration(q)) }));
+  return caps.length;
+}
+
+export const ADD_CAPTION_BLOCKED = 'Move the playhead inside the video';
+
+/** Add a caption at the playhead without overlapping others (single lane). Never extends the project: blocked when the
+ *  playhead is at or past the end of the video, and the caption always ends inside the video. Returns false if blocked. */
+export function addCaptionAtPlayhead(style?: CaptionStyle, text = 'New caption'): boolean {
+  const p = getProject();
+  if (!p) return false;
+  const t = ed().time;
+  const v = videoDuration(p);
+  if (!canAddCaptionAt(p, t)) {
+    ed().toast({ kind: 'info', text: ADD_CAPTION_BLOCKED });
+    return false;
+  }
+  // Goes at the playhead if there's room, otherwise into the next free gap (inside the video when there is one).
+  const slot = v > 0 ? placeNewCaption(p.captions, t, 2, v) : placeNewCaptionAnywhere(p.captions, t, 2);
+  if (!slot) {
+    ed().toast({ kind: 'info', text: 'No free space for a caption here. Move the playhead to a gap.' });
+    return false;
+  }
   const c = { ...newCaption(slot.start, p.ratio, style || defaultCaptionStyle(p.ratio), text), end: slot.end };
   update((q) => ({
     ...q,
@@ -101,6 +123,7 @@ export function addCaptionAtPlayhead(style?: CaptionStyle, text = 'New caption')
   }));
   ed().select({ kind: 'caption', id: c.id });
   ed().seek(slot.start);
+  return true;
 }
 
 /** Arrow-key nudge of the selected caption (0.5% of the frame). */

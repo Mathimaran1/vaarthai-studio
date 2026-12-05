@@ -5,6 +5,7 @@
 import { activeSources, type CompositorEnv, type Scene } from '../../../shared/compositor.ts';
 import { toRenderCaption } from './premium';
 import { useSettings } from '../store/settingsStore';
+import { useEditor } from '../store/editorStore';
 import type { Project } from '../types';
 
 /** Project → compositor scene (premium captions only; simple ones stay in the DOM overlay). */
@@ -98,6 +99,7 @@ export class SourcePool {
           frozen = l.freeze != null;
         }
       }
+      speed *= useEditor.getState().playbackRate || 1; // preview speed (Tap to sync 0.75x)
       if (el.playbackRate !== speed) el.playbackRate = speed; // preservesPitch is on by default
       el.loop = loop;
       if (frozen) live = false; // a freeze frame is a still: seek, never play

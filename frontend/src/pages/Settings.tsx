@@ -1,29 +1,13 @@
-// Settings: Tanglish spelling style, word list, caption defaults,
-// performance/limits, privacy + models.
+// Settings: caption defaults, performance/limits, brand, stock keys, privacy.
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Icons, Segmented } from '../components/ui';
+import { Icons } from '../components/ui';
 import { ApiError, saveStockKeys, stockStatus, systemCheck, uploadMedia, type SystemCheck } from '../lib/api';
 import { allPresets, useSettings } from '../store/settingsStore';
-import type { SpellingStyle } from '../types';
-
-const RULES: { key: keyof SpellingStyle; label: string; a: [string, string]; b: [string, string] }[] = [
-  { key: 'zh', label: 'ழ sound', a: ['zh', 'Tamizh'], b: ['l', 'Tamil'] },
-  { key: 'longVowel', label: 'Long vowels', a: ['double', 'Paadal'], b: ['single', 'Padal'] },
-  { key: 'cha', label: 'ச sound', a: ['ch', 'Cheyyalam'], b: ['s', 'Seyyalam'] },
-  { key: 'verb', label: 'Verb ending', a: ['panren', 'Panren'], b: ['pannuren', 'Pannuren'] },
-];
-
-export function sampleSentence(s: SpellingStyle): string {
-  return `Naan ${s.zh === 'zh' ? 'Tamizh' : 'Tamil'}-la ${s.longVowel === 'double' ? 'paadal' : 'padal'} ${s.verb}, neengalum ${s.cha === 'ch' ? 'cheyyalam' : 'seyyalam'}!`;
-}
-
 export default function Settings() {
   const nav = useNavigate();
   const st = useSettings();
-  const [hears, setHears] = useState('');
-  const [write, setWrite] = useState('');
   const [sys, setSys] = useState<SystemCheck | null>(null);
   useEffect(() => {
     systemCheck().then(setSys).catch(() => setSys(null));
@@ -41,43 +25,6 @@ export default function Settings() {
         </div>
 
         <div className="grid gap-5 items-start" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))' }}>
-          <div className="flex flex-col gap-5">
-            <section className="card p-5 flex flex-col gap-3.5">
-              <h2 className="m-0 text-base font-semibold">Tanglish spelling style</h2>
-              <p className="m-0 text-muted leading-relaxed">Choose how Tamil sounds are written. Generated captions follow these rules.</p>
-              {RULES.map((r) => (
-                <div key={r.key} className="flex items-center justify-between gap-2.5">
-                  <span className="text-muted">{r.label}</span>
-                  <Segmented label={r.label} size="sm" value={st.spelling[r.key] as string}
-                    options={[{ value: r.a[0], label: r.a[1] }, { value: r.b[0], label: r.b[1] }]}
-                    onChange={(v) => st.setSpelling({ [r.key]: v } as Partial<SpellingStyle>)} />
-                </div>
-              ))}
-              <div className="bg-bg rounded-[10px] p-3.5 flex flex-col gap-1.5">
-                <span className="text-faint text-xs">Preview</span>
-                <span className="text-[17px] font-bold" aria-live="polite">{sampleSentence(st.spelling)}</span>
-              </div>
-            </section>
-
-            <section className="card p-5 flex flex-col gap-3">
-              <h2 className="m-0 text-base font-semibold">My word list</h2>
-              <p className="m-0 text-muted leading-relaxed">Names, brands and slang the AI should always spell your way.</p>
-              <div className="grid grid-cols-[1fr_1fr_36px] gap-2 text-faint text-xs"><span>When it hears</span><span>Always write</span><span /></div>
-              {st.wordList.map((w, i) => (
-                <div key={`${w.hears}-${i}`} className="grid grid-cols-[1fr_1fr_36px] gap-2 items-center py-1 border-t border-line">
-                  <span className="text-muted break-all">{w.hears}</span>
-                  <span className="font-semibold break-all">{w.write}</span>
-                  <button type="button" aria-label={`Remove ${w.hears}`} onClick={() => st.removeWord(i)} className="w-9 h-9 rounded-md text-muted hover:text-[#ffb4b4] hover:bg-sel flex items-center justify-center"><Icons.Trash size={14} /></button>
-                </div>
-              ))}
-              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (hears.trim() && write.trim()) { st.addWord({ hears: hears.trim(), write: write.trim() }); setHears(''); setWrite(''); } }}>
-                <input aria-label="When it hears" placeholder="When it hears" value={hears} onChange={(e) => setHears(e.target.value)} className="field h-[38px] flex-1 min-w-0" />
-                <input aria-label="Always write" placeholder="Always write" value={write} onChange={(e) => setWrite(e.target.value)} className="field h-[38px] flex-1 min-w-0" />
-                <button type="submit" className="btn-primary h-[38px] px-3.5">Add</button>
-              </form>
-            </section>
-          </div>
-
           <div className="flex flex-col gap-5">
             <section className="card p-5 flex flex-col gap-3">
               <h2 className="m-0 text-base font-semibold">Caption defaults</h2>
@@ -126,11 +73,9 @@ export default function Settings() {
             <StockSection />
 
             <section className="card p-5 flex flex-col gap-3">
-              <h2 className="m-0 text-base font-semibold">Privacy and AI models</h2>
+              <h2 className="m-0 text-base font-semibold">Privacy</h2>
               <p className="m-0 text-muted leading-relaxed">Everything runs on this computer. Your videos are never uploaded anywhere.</p>
               {[
-                ['Speech to text', `Whisper ${sys?.models.whisper ?? 'medium'}`, sys?.whisper],
-                ['Tanglish writer', `${sys?.models.llm ?? 'qwen2.5:7b'} (Ollama)`, sys ? sys.ollama && sys.ollamaModelReady : undefined],
                 ['Video export', 'FFmpeg', sys?.ffmpeg],
               ].map(([a, b, ok]) => (
                 <div key={a as string} className="flex items-center gap-2.5 py-2 border-t border-line">

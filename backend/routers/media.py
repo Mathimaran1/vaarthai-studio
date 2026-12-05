@@ -9,7 +9,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Uploa
 from config import (AUDIO_EXTS, CACHE_DIR, IMAGE_EXTS, MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS, PREVIEWS_DIR, SUPPORTED_TEXT,
                     UPLOADS_DIR, VIDEO_EXTS)
 from jobs import FriendlyError, Job, create_job, run_job
-from services import anim, ffmpeg_service, media_store, whisper_service
+from services import anim, ffmpeg_service, media_store
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -199,14 +199,14 @@ def _process(job: Job, media_id: str) -> dict:
         ffmpeg_service.make_thumbnail(dec, media_store.thumb_path(media_id), 0.0 if kind == "image" else min(1.0, duration / 3), dec_args)
 
     if kind in ("video", "audio") and meta.get("hasAudio"):
-        job.update(0.72, "Reading audio for captions")
+        job.update(0.72, "Reading audio")
         wav = CACHE_DIR / f"{media_id}.wav"
         ffmpeg_service.extract_audio(src, wav, job, duration, lambda p: job.update(0.72 + p * 0.18))
         peaks = ffmpeg_service.waveform_peaks(wav, 20)
         media_store.peaks_path(media_id).write_text(__import__("json").dumps(peaks))
         if kind == "video":
             job.update(0.92, "Checking for speech")
-            regions = whisper_service.speech_regions(wav)
+            regions = ffmpeg_service.detect_speech_regions_ffmpeg(wav)
             meta["hasSpeech"] = sum(e - s for s, e in regions) > 0.5
             meta["speechRegions"] = [[round(s, 2), round(e, 2)] for s, e in regions]
     elif kind == "video":

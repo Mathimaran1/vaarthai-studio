@@ -145,7 +145,7 @@ export default function Player() {
       const p = useProjectStore.getState().project;
       if (!p) return;
       const dur = timelineDuration(p);
-      const dt = Math.min(0.1, (now - clockRef.current.last) / 1000);
+      const dt = Math.min(0.1, (now - clockRef.current.last) / 1000) * (ed.playbackRate || 1);
       clockRef.current.last = now;
       const t = ed.time + dt;
       if (t >= dur) {

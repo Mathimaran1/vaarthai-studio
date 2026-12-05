@@ -1,4 +1,4 @@
-"""Storytelling: compositor export (layers, transitions, speed, sfx), key phrases,
+"""Storytelling: compositor export (layers, transitions, speed, sfx),
 B-roll suggestions, stock search (mocked), sfx pack."""
 import subprocess
 import threading
@@ -13,7 +13,7 @@ from main import app
 from models import ExportRequest
 from routers import storytelling
 from routers.export import _export, needs_compositor
-from services import ffmpeg_service, tanglish_service
+from services import ffmpeg_service, storytelling_hints
 from services.timeline import resolve_music_clips, resolve_video_clips
 
 client = TestClient(app)
@@ -76,13 +76,8 @@ def test_compositor_export(tmp_path):
     assert ((red[..., 0] > 150) & (red[..., 1] < 90) & (red[..., 2] < 90)).mean() > 0.05
 
 
-def test_key_phrases_heuristic_and_broll():
-    words = [{"text": t, "start": i * 0.4, "end": i * 0.4 + 0.35} for i, t in enumerate(
-        "naan oru simple tip solren 73 percent creators first month quit pannuranga why indha mistake pannuranga".split())]
-    ph = tanglish_service.heuristic_key_phrases(words, 6.0)
-    assert ph and 2 <= len(ph[0]["text"].split()) <= 6
-    assert any(p["kind"] == "number" and "73" in p["text"] for p in ph)
-    m = tanglish_service.suggest_broll([{"start": 0, "text": "Indha laptop setup romba simple"}, {"start": 7, "text": "Chennai market la shooting"}])
+def test_broll_suggestions():
+    m = storytelling_hints.suggest_broll([{"start": 0, "text": "Indha laptop setup romba simple"}, {"start": 7, "text": "Chennai market la shooting"}])
     assert [x["label"] for x in m] == ["laptop", "chennai"] or len(m) == 2
 
 

@@ -14,9 +14,12 @@ await page.waitForFunction(() => [...document.querySelectorAll('button')].some((
 await page.getByRole('button', { name: 'Open editor' }).click();
 await page.waitForURL(/editor/);
 await page.waitForTimeout(1200);
-await page.getByRole('tab', { name: 'Paste script' }).click();
+await page.getByRole('tab', { name: 'Paste text' }).click();
 await page.locator('textarea').first().fill('Naan content sales-la work panren\n\nIndha video-la oru tip solren');
 await page.getByRole('button', { name: 'Add captions' }).click();
+// Plain text: choose how to time it (Spread evenly keeps the script non-interactive).
+await page.getByRole('dialog', { name: 'Time your captions' }).getByText('Spread evenly').click();
+await page.getByRole('dialog', { name: 'Time your captions' }).getByRole('button', { name: 'Add captions' }).click();
 await page.waitForTimeout(1500);
 await page.getByRole('button', { name: /^Caption \d.*Naan/ }).first().click();
 await page.getByRole('button', { name: 'Styles', exact: true }).click();

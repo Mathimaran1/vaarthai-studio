@@ -133,7 +133,7 @@ export default function Editor() {
       const tab = search.get('tab') as CaptionsTab | null;
       useEditor.getState().set({
         time: 0, playing: false, selection: null, editingId: null, modal: null, task: null,
-        panel: 'captions', captionsTab: tab && ['auto', 'local', 'paste', 'list'].includes(tab) ? tab : p.captions.length ? 'list' : 'auto', previewCaptions: [],
+        panel: 'captions', captionsTab: tab && ['paste', 'upload', 'list'].includes(tab) ? tab : p.captions.length ? 'list' : 'paste',
         savedAt: new Date(p.updatedAt),
       });
       // Keep polling media still being processed (preview copy / waveform).
