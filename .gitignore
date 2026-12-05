@@ -24,3 +24,6 @@ graphify-out/cache/
 .env
 *.log
 logs/
+frontend/tsconfig.tsbuildinfo
+docs/style-review/
+logs-run.txt
