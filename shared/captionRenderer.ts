@@ -348,9 +348,10 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
       // Stroke under the fill.
-      if (p.stroke && p.stroke.widthEm > 0) {
-        ctx.lineWidth = p.stroke.widthEm * w.size * 2;
-        ctx.strokeStyle = p.stroke.color;
+      const stroke = w.keyword && p.keyword?.stroke ? p.keyword.stroke : p.stroke;
+      if (stroke && stroke.widthEm > 0) {
+        ctx.lineWidth = stroke.widthEm * w.size * 2;
+        ctx.strokeStyle = stroke.color;
         ctx.strokeText(w.text, w.x, w.baseline);
       }
     }

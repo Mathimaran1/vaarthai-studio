@@ -23,7 +23,7 @@ export type Preset = {
   upcomingOpacity?: number;
   /** Not-yet-spoken words keep the full-strength shadow (only the text is dimmed). */
   upcomingShadowFull?: boolean;
-  keyword?: { font?: string; weight?: number; italic?: boolean; sizeMul?: number; color?: string };
+  keyword?: { font?: string; weight?: number; italic?: boolean; sizeMul?: number; color?: string; stroke?: { widthEm: number; color: string } };
   layout?: 'normal' | 'duo';
   duo?: { font: string; weight: number; italic?: boolean; sizeMul: number; color: string; tracking: number };
   rotateDeg?: number;
@@ -77,7 +77,7 @@ export const PREMIUM_PRESETS: Preset[] = [
     id: 'editorial', name: 'Editorial', font: 'Inter', weight: 700, sizePctOfWidth: 7.4, case: 'none', tracking: 0,
     fill: { type: 'solid', color: '#ffffff' },
     shadows: [{ x: 0, y: 0.05, blur: 0.08, color: 'rgba(0,0,0,0.6)' }],
-    keyword: { font: 'Instrument Serif', weight: 400, italic: true, sizeMul: 1.6, color: '#f6e7c9' },
+    keyword: { font: 'Instrument Serif', weight: 400, italic: true, sizeMul: 1.6, color: '#f6e7c9', stroke: { widthEm: 0.012, color: '#000000' } },
     active: { liftEm: 0.1 }, upcomingOpacity: 0.92, entrance: { type: 'fade-up', staggerMs: 40, durationMs: 220, overshoot: 0 }, tileBg: '#3b2e2a',
   },
   {
@@ -87,7 +87,7 @@ export const PREMIUM_PRESETS: Preset[] = [
   },
   {
     id: 'karaoke', name: 'Karaoke sweep', font: 'Poppins', weight: 800, sizePctOfWidth: 8.0, case: 'none', tracking: 0,
-    fill: { type: 'solid', color: '#ffffff' }, shadows: softShadow, upcomingOpacity: 0.55, upcomingShadowFull: true,
+    fill: { type: 'solid', color: '#ffffff' }, shadows: softShadow, upcomingOpacity: 0.75, upcomingShadowFull: true, stroke: { widthEm: 0.023, color: '#000000' },
     active: { scale: 1.07 }, entrance: { type: 'none', staggerMs: 0, durationMs: 0, overshoot: 0 }, tileBg: '#2e2638',
   },
   {
