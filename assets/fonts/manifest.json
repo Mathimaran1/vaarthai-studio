@@ -1,0 +1,102 @@
+[
+  {
+    "family": "VSP Montserrat 800",
+    "file": "Montserrat-800.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Montserrat 900",
+    "file": "Montserrat-900.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Poppins 600",
+    "file": "Poppins-600.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Poppins 700",
+    "file": "Poppins-700.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Poppins 800",
+    "file": "Poppins-800.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Montserrat 800i",
+    "file": "Montserrat-800i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Montserrat 900i",
+    "file": "Montserrat-900i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Poppins 900i",
+    "file": "Poppins-900i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Anton 400",
+    "file": "Anton-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Bebas Neue 400",
+    "file": "Bebas-Neue-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Instrument Serif 400i",
+    "file": "Instrument-Serif-400i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Archivo Black 400",
+    "file": "Archivo-Black-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Inter 500",
+    "file": "Inter-500.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Inter 600",
+    "file": "Inter-600.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Inter 700",
+    "file": "Inter-700.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Tinos 400",
+    "file": "Tinos-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Tinos 400i",
+    "file": "Tinos-400i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Tinos 700",
+    "file": "Tinos-700.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Tinos 700i",
+    "file": "Tinos-700i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Noto Sans Tamil 700",
+    "file": "Noto-Sans-Tamil-700.ttf",
+    "italic": false
+  }
+]

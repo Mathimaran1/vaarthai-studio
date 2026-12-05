@@ -1,0 +1,21 @@
+{
+  "name": "vaarthai-studio",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Free, local Tanglish caption editor",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "node scripts/run-backend.mjs",
+    "dev:web": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "start": "node scripts/run-backend.mjs --prod",
+    "test": "npm --prefix frontend test && node scripts/run-backend.mjs --test && npm --prefix render test",
+    "samples": "npm --prefix render run samples"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0",
+    "playwright": "1.55"
+  },
+  "type": "module"
+}

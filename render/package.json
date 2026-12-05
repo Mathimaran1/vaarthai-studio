@@ -1,0 +1,13 @@
+{
+  "name": "vaarthai-render",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1"
+  },
+  "scripts": {
+    "test": "node snapshot.test.ts",
+    "samples": "node samples.ts"
+  }
+}

@@ -1,0 +1,14 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+httpx>=0.27
+faster-whisper>=1.0.0
+pytest>=8.0
+fonttools>=4.50
+pillow>=10.0
+# Remove background (photos): local model, downloaded on first use (~170 MB)
+rembg>=2.0.50
+onnxruntime>=1.17
+# Optional: save public reels into reference/ for studying (scripts/fetch_reel.py)
+yt-dlp>=2026.1

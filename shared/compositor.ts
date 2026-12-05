@@ -1,0 +1,385 @@
+// Full-frame compositor shared by the browser preview and the Node export.
+// Per frame: main video (speed, effects, transitions) → overlay tracks
+// (transform, keyframes, masks, effects, in/out transitions) → adjustment
+// layers → text tracks → premium captions.
+//
+// Media pixels come from `env.frame()` so each side plugs in its own decoder
+// (browser: <video>/<img> elements; Node: FFmpeg-decoded frames).
+
+import { drawCaptions, type RenderCaption } from './captionRenderer.ts';
+import {
+  chromaKey, drawOverlayEffects, drawTransition, effectFilter, hashStr, layerTransition, maskPath, strokeEdge,
+  type CanvasLike, type FrameDrawer,
+} from './fx.ts';
+import {
+  animatedProps, DEFAULT_SHADOW, layerSourceTime, visualLayersAt, type AdjustLayer, type Shadow, type Effect, type Layer, type MediaLayer,
+  type TextLayer, type Track, type Transition,
+} from './layers.ts';
+import { drawTemplate } from './textTemplates.ts';
+
+type Ctx = CanvasRenderingContext2D;
+
+export type SceneClip = {
+  id: string; mediaId: string; trackStart: number; in: number; out: number;
+  speed?: number; effects?: Effect[]; transitionIn?: Transition;
+};
+export type SceneMedia = { id: string; kind: 'video' | 'image' | 'audio'; width?: number; height?: number };
+export type Scene = {
+  background: string;
+  media: SceneMedia[];
+  videoTrack: SceneClip[];
+  layers: Layer[];
+  tracks: Track[];
+  captions: RenderCaption[]; // premium captions only (simple ones are libass / DOM)
+  hideVideo?: boolean;
+  hideCaptions?: boolean;
+};
+export type CompositorEnv = {
+  createCanvas(w: number, h: number): CanvasLike;
+  /** Pixels of `mediaId` at source time `srcTime` for the item `key` (null = not ready). */
+  frame(key: string, mediaId: string, srcTime: number): CanvasImageSource | null;
+};
+
+export const clipDuration = (c: SceneClip) => Math.max(0, (c.out - c.in) / (c.speed || 1));
+const mediaSize = (scene: Scene, id: string, src: CanvasImageSource | null) => {
+  const m = scene.media.find((x) => x.id === id);
+  const s = src as unknown as { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | null;
+  const w = s?.videoWidth || s?.naturalWidth || s?.width || m?.width || 16;
+  const h = s?.videoHeight || s?.naturalHeight || s?.height || m?.height || 9;
+  return { w, h };
+};
+
+/** Timeline end of the main video track. */
+export const mainDuration = (s: Scene) => s.videoTrack.reduce((a, c) => Math.max(a, c.trackStart + clipDuration(c)), 0);
+
+// ---------------------------------------------------------------------------
+// Main track
+// ---------------------------------------------------------------------------
+
+function clipFrame(_scene: Scene, env: CompositorEnv, c: SceneClip, t: number) {
+  const src = Math.min(c.out - 1e-3, Math.max(c.in, c.in + (t - c.trackStart) * (c.speed || 1)));
+  return env.frame(`clip:${c.id}`, c.mediaId, src);
+}
+
+function drawContain(ctx: Ctx, img: CanvasImageSource, iw: number, ih: number, W: number, H: number, o: Parameters<FrameDrawer>[1]) {
+  const s = Math.min(W / iw, H / ih) * (o.scale ?? 1);
+  const dw = iw * s;
+  const dh = ih * s;
+  ctx.save();
+  if (o.alpha != null) ctx.globalAlpha *= o.alpha;
+  if (o.filter && o.filter !== 'none') ctx.filter = o.filter;
+  ctx.drawImage(img, (W - dw) / 2 + (o.dx ?? 0), (H - dh) / 2 + (o.dy ?? 0), dw, dh);
+  ctx.restore();
+}
+
+function clipDrawer(scene: Scene, env: CompositorEnv, c: SceneClip, t: number, W: number, H: number): FrameDrawer {
+  return (ctx, o) => {
+    const img = clipFrame(scene, env, c, t);
+    if (!img) return;
+    const { w, h } = mediaSize(scene, c.mediaId, img);
+    const f = effectFilter(c.effects, 0);
+    drawContain(ctx, img, w, h, W, H, { ...o, filter: [o.filter, f].filter((x) => x && x !== 'none').join(' ') || 'none' });
+  };
+}
+
+function drawMain(ctx: Ctx, scene: Scene, t: number, W: number, H: number, env: CompositorEnv) {
+  if (scene.hideVideo) return;
+  const clips = [...scene.videoTrack].sort((a, b) => a.trackStart - b.trackStart);
+  // Transition window around a cut: [cut - d/2, cut + d/2].
+  for (let i = 1; i < clips.length; i++) {
+    const tr = clips[i].transitionIn;
+    if (!tr || tr.duration <= 0) continue;
+    const cut = clips[i].trackStart;
+    if (t >= cut - tr.duration / 2 && t < cut + tr.duration / 2) {
+      const p = (t - (cut - tr.duration / 2)) / tr.duration;
+      drawTransition(ctx, tr.type, p, clipDrawer(scene, env, clips[i - 1], t, W, H), clipDrawer(scene, env, clips[i], t, W, H), W, H, hashStr(clips[i].id));
+      return;
+    }
+  }
+  const c = clips.find((x, i) => t >= x.trackStart && (t < x.trackStart + clipDuration(x) || i === clips.length - 1));
+  if (!c) return;
+  const draw = clipDrawer(scene, env, c, t, W, H);
+  draw(ctx, {});
+  drawOverlayEffects(ctx, c.effects?.filter((e) => e.type !== 'bw'), { x: 0, y: 0, w: W, h: H }, t, W / 1080, env,
+    (filter, dx) => draw(ctx, { filter, dx }));
+}
+
+// ---------------------------------------------------------------------------
+// Layers
+// ---------------------------------------------------------------------------
+
+/** Combined in/out transition state of a layer at time t. */
+function transitionState(l: MediaLayer | TextLayer | AdjustLayer, t: number, W: number) {
+  const seed = hashStr(l.id);
+  const lt = t - l.start;
+  const rt = l.end - t;
+  let r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0 };
+  if (l.transIn && lt < l.transIn.duration) r = layerTransition(l.transIn.type, lt / l.transIn.duration, W, seed);
+  else if (l.transOut && rt < l.transOut.duration) r = layerTransition(l.transOut.type, rt / l.transOut.duration, W, seed + 7);
+  return r;
+}
+
+const BLEND: Record<string, GlobalCompositeOperation> = {
+  normal: 'source-over', multiply: 'multiply', screen: 'screen', overlay: 'overlay', lighten: 'lighten', darken: 'darken', 'soft-light': 'soft-light',
+};
+
+// Per-layer scratch canvases (content + mask), reused between frames.
+const scratch = new Map<string, CanvasLike>();
+function scratchCanvas(env: CompositorEnv, key: string, w: number, h: number): CanvasLike {
+  const k = `${key}:${w}x${h}`;
+  let c = scratch.get(k);
+  if (!c) {
+    if (scratch.size > 48) scratch.clear();
+    c = env.createCanvas(w, h);
+    scratch.set(k, c);
+  }
+  return c;
+}
+
+const shadowOf = (m: MediaLayer['mask']): Shadow | null => (!m?.shadow ? null : m.shadow === true ? DEFAULT_SHADOW : m.shadow);
+
+/**
+ * Overlay layer. Drawn on its own canvas (box size) so crop, flip, chroma key,
+ * effects, feathered / inverted masks and the drop shadow work the same in the
+ * browser and in the export; then blended onto the frame with its transform.
+ */
+function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: number, H: number, env: CompositorEnv) {
+  const a = animatedProps(l, t);
+  const tr = transitionState(l, t, W);
+  const k = W / 1080;
+  const bw = a.w * W;
+  const bh = a.h * H;
+  const ow = Math.max(2, Math.min(4096, Math.ceil(bw)));
+  const oh = Math.max(2, Math.min(4096, Math.ceil(bh)));
+  const img = env.frame(`layer:${l.id}`, l.mediaId, layerSourceTime(l, t));
+  const alpha = Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
+  if (alpha <= 0) return;
+
+  // 1. Content (cover-fit, zoom, pan, flip) + effects on the layer canvas.
+  const off = scratchCanvas(env, `c:${l.id}`, ow, oh);
+  const o = off.getContext('2d') as Ctx;
+  o.setTransform(1, 0, 0, 1, 0, 0);
+  o.globalCompositeOperation = 'source-over';
+  o.globalAlpha = 1;
+  o.filter = 'none';
+  o.clearRect(0, 0, ow, oh);
+  o.translate(ow / 2, oh / 2);
+  const content = (filter: string, dx = 0) => {
+    if (!img) return;
+    const { w, h } = mediaSize(scene, l.mediaId, img);
+    const s = Math.max(bw / w, bh / h) * Math.max(0.05, a.scale);
+    const dw = w * s;
+    const dh = h * s;
+    const ox = -Math.max(0, (dw - bw) / 2) * a.panX;
+    const oy = -Math.max(0, (dh - bh) / 2) * a.panY;
+    o.save();
+    if (filter !== 'none') o.filter = filter;
+    o.scale(l.flipX ? -1 : 1, l.flipY ? -1 : 1);
+    o.drawImage(img, -dw / 2 + ox + dx, -dh / 2 + oy, dw, dh);
+    o.restore();
+  };
+  content(effectFilter(l.effects, (a.blur + tr.blur) * k));
+
+  // 2. Chroma key on the straight-alpha pixels (before effects that add light).
+  if (l.chroma?.on && img) {
+    const d = o.getImageData(0, 0, ow, oh);
+    chromaKey(d.data, l.chroma);
+    o.putImageData(d, 0, 0);
+  }
+  drawOverlayEffects(o, l.effects?.filter((e) => e.type !== 'bw'), { x: -bw / 2, y: -bh / 2, w: bw, h: bh }, t, k, env,
+    (filter, dx) => content(filter, dx));
+
+  // 3. Mask = shape (feathered, optionally inverted) ∩ crop rectangle.
+  const cl = Math.min(0.95, Math.max(0, a.cropL)) * bw;
+  const ct = Math.min(0.95, Math.max(0, a.cropT)) * bh;
+  const cr = Math.min(0.95, Math.max(0, a.cropR)) * bw;
+  const cb = Math.min(0.95, Math.max(0, a.cropB)) * bh;
+  const cropped = cl + ct + cr + cb > 0.5;
+  const shaped = !!l.mask && (l.mask.shape !== 'rect' || !!l.mask.edge || !!l.mask.feather || !!l.mask.invert);
+  if (shaped || cropped) {
+    const mc = scratchCanvas(env, `m:${l.id}`, ow, oh);
+    const m = mc.getContext('2d') as Ctx;
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.globalCompositeOperation = 'source-over';
+    m.filter = 'none';
+    m.clearRect(0, 0, ow, oh);
+    m.translate(ow / 2, oh / 2);
+    const feather = (l.mask?.feather ?? 0) * k;
+    if (l.mask?.invert) {
+      m.fillStyle = '#fff';
+      m.fillRect(-ow / 2, -oh / 2, ow, oh);
+      m.globalCompositeOperation = 'destination-out';
+    }
+    if (feather > 0.3) m.filter = `blur(${(feather / 2).toFixed(2)}px)`;
+    if (shaped) {
+      // Feathered shapes shrink by the feather so the soft edge stays inside the box.
+      const inset = feather > 0.3 && !l.mask?.invert ? feather : 0;
+      maskPath(m, l.mask, Math.max(1, bw - inset * 2), Math.max(1, bh - inset * 2), k);
+    } else {
+      m.beginPath();
+      m.rect(-bw / 2, -bh / 2, bw, bh);
+    }
+    m.fillStyle = '#fff';
+    m.fill();
+    m.filter = 'none';
+    m.globalCompositeOperation = 'destination-in';
+    m.fillStyle = '#fff';
+    m.fillRect(-bw / 2 + cl, -bh / 2 + ct, Math.max(0, bw - cl - cr), Math.max(0, bh - ct - cb));
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalCompositeOperation = 'destination-in';
+    o.drawImage(mc as unknown as CanvasImageSource, 0, 0);
+    o.globalCompositeOperation = 'source-over';
+  }
+
+  // 4. Border + divider edge drawn on the layer (follow the shape, inside the crop).
+  o.setTransform(1, 0, 0, 1, ow / 2, oh / 2);
+  if (!l.mask?.invert && l.mask?.border && l.mask.border.width > 0) {
+    o.save();
+    if (cropped) { o.beginPath(); o.rect(-bw / 2 + cl, -bh / 2 + ct, bw - cl - cr, bh - ct - cb); o.clip(); }
+    maskPath(o, l.mask, bw, bh, k);
+    o.lineWidth = l.mask.border.width * k * 2; // half falls outside the shape and is clipped
+    o.strokeStyle = l.mask.border.color;
+    o.save();
+    maskPath(o, l.mask, bw, bh, k);
+    o.clip();
+    maskPath(o, l.mask, bw, bh, k);
+    o.stroke();
+    o.restore();
+    o.restore();
+  }
+  o.setTransform(1, 0, 0, 1, 0, 0);
+
+  // 5. Onto the frame: blend, opacity, transform, drop shadow.
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.globalCompositeOperation = BLEND[l.blend] ?? 'source-over';
+  ctx.translate(a.x * W + tr.dx, a.y * H + tr.dy);
+  ctx.rotate((a.rotation * Math.PI) / 180);
+  ctx.scale(tr.scale, tr.scale);
+  const sh = shadowOf(l.mask);
+  if (sh) {
+    ctx.shadowColor = sh.color;
+    ctx.shadowBlur = sh.blur * k;
+    ctx.shadowOffsetX = sh.dx * k;
+    ctx.shadowOffsetY = sh.dy * k;
+  }
+  ctx.drawImage(off as unknown as CanvasImageSource, -bw / 2, -bh / 2, ow, oh);
+  ctx.shadowColor = 'rgba(0,0,0,0)';
+  if (l.mask?.edge && !l.mask.invert) strokeEdge(ctx, l.mask.edge, bw, bh, k); // divider can overhang the box
+  ctx.restore();
+  postTransitionFx(ctx, tr, W, H);
+}
+
+/** Full-frame flash / light leak while a layer transitions. */
+function postTransitionFx(ctx: Ctx, tr: { flash: number; leak: number }, W: number, H: number) {
+  if (tr.flash > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255,255,255,${(0.9 * tr.flash).toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  if (tr.leak > 0) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    const g = ctx.createRadialGradient(W * 0.25, H * 0.3, 0, W * 0.25, H * 0.3, Math.max(W, H) * 0.8);
+    g.addColorStop(0, `rgba(255,170,80,${(0.85 * tr.leak).toFixed(3)})`);
+    g.addColorStop(1, 'rgba(255,60,60,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+}
+
+function drawTextLayer(ctx: Ctx, l: TextLayer, t: number, W: number, H: number, images: (id: string) => CanvasImageSource | null) {
+  const a = animatedProps(l, t);
+  const tr = transitionState(l, t, W);
+  ctx.save();
+  ctx.globalAlpha *= Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
+  ctx.globalCompositeOperation = BLEND[l.blend] ?? 'source-over';
+  ctx.translate(a.x * W + tr.dx, a.y * H + tr.dy);
+  ctx.rotate((a.rotation * Math.PI) / 180);
+  const s = a.scale * tr.scale;
+  ctx.scale(s, s);
+  if (a.blur + tr.blur > 0.3) ctx.filter = `blur(${((a.blur + tr.blur) * (W / 1080)).toFixed(1)}px)`;
+  drawTemplate(ctx, l, t - l.start, l.end - l.start, W, H, { image: images });
+  ctx.restore();
+  postTransitionFx(ctx, tr, W, H);
+}
+
+function drawAdjustLayer(ctx: Ctx, l: AdjustLayer, t: number, W: number, H: number, env: CompositorEnv, target: CanvasLike) {
+  const a = animatedProps(l, t);
+  const alpha = Math.max(0, Math.min(1, a.opacity)) * transitionState(l, t, W).alpha;
+  if (alpha <= 0) return;
+  const filter = effectFilter(l.effects, a.blur * (W / 1080));
+  const needsCopy = filter !== 'none' || l.effects?.some((e) => e.type === 'glow' || e.type === 'motionblur');
+  let snap: CanvasLike | null = null;
+  if (needsCopy) {
+    snap = env.createCanvas(W, H);
+    (snap.getContext('2d') as Ctx).drawImage(target as unknown as CanvasImageSource, 0, 0);
+  }
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  if (snap && filter !== 'none') {
+    ctx.filter = filter;
+    ctx.drawImage(snap as unknown as CanvasImageSource, 0, 0);
+    ctx.filter = 'none';
+  }
+  drawOverlayEffects(ctx, l.effects?.filter((e) => e.type !== 'bw'), { x: 0, y: 0, w: W, h: H }, t, W / 1080, env,
+    snap ? (f, dx) => { ctx.save(); if (f !== 'none') ctx.filter = f; ctx.drawImage(snap as unknown as CanvasImageSource, dx, 0); ctx.restore(); } : undefined);
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------------
+// Frame
+// ---------------------------------------------------------------------------
+
+/** Draw the complete frame at time t into `target` (W×H). */
+export function drawFrame(target: CanvasLike, scene: Scene, t: number, W: number, H: number, env: CompositorEnv): void {
+  const ctx = target.getContext('2d') as Ctx;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.filter = 'none';
+  ctx.fillStyle = scene.background || '#000000';
+  ctx.fillRect(0, 0, W, H);
+  drawMain(ctx, scene, t, W, H, env);
+  const images = (id: string) => env.frame(`img:${id}`, id, 0);
+  for (const l of visualLayersAt(scene.layers, scene.tracks, t)) {
+    if (l.kind === 'media') drawMediaLayer(ctx, scene, l, t, W, H, env);
+    else if (l.kind === 'text') drawTextLayer(ctx, l, t, W, H, images);
+    else drawAdjustLayer(ctx, l, t, W, H, env, target);
+  }
+  if (!scene.hideCaptions && scene.captions.length) {
+    let snap: CanvasLike | null = null;
+    drawCaptions(ctx, scene.captions, t, W, H, {
+      backdrop: (c, rect) => {
+        if (!snap) {
+          snap = env.createCanvas(W, H);
+          (snap.getContext('2d') as Ctx).drawImage(target as unknown as CanvasImageSource, 0, 0);
+        }
+        c.save();
+        c.filter = `blur(${Math.max(4, Math.round(W * 0.012))}px)`;
+        c.drawImage(snap as unknown as CanvasImageSource, 0, 0);
+        c.restore();
+        void rect;
+      },
+    });
+  }
+  ctx.restore();
+}
+
+/** Every media item the scene needs at time t (lets decoders prefetch / start / stop). */
+export function activeSources(scene: Scene, t: number, lookahead = 0.6): { key: string; mediaId: string; srcTime: number }[] {
+  const out: { key: string; mediaId: string; srcTime: number }[] = [];
+  for (const c of scene.videoTrack) {
+    const pad = (c.transitionIn?.duration ?? 0) / 2 + 0.3;
+    if (t >= c.trackStart - pad - lookahead && t < c.trackStart + clipDuration(c) + 0.6) {
+      out.push({ key: `clip:${c.id}`, mediaId: c.mediaId, srcTime: Math.min(c.out, Math.max(c.in, c.in + (t - c.trackStart) * (c.speed || 1))) });
+    }
+  }
+  for (const l of scene.layers) {
+    if (l.kind !== 'media') continue;
+    if (t >= l.start - lookahead && t < l.end) out.push({ key: `layer:${l.id}`, mediaId: l.mediaId, srcTime: layerSourceTime(l, t) });
+  }
+  return out;
+}

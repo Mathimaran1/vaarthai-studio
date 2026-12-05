@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./node_modules/**)", "Read(./dist/**)", "Read(./build/**)", "Read(./.venv/**)",
+      "Read(./data/**)", "Read(./assets/**)", "Read(./docs/samples/**)", "Read(./docs/screens/**)",
+      "Read(./graphify-out/cache/**)", "Read(./**/*.lock)", "Read(./package-lock.json)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "~/.claude/hooks/filter-test-output.sh" }]
+      }
+    ]
+  }
+}

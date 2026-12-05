@@ -1,0 +1,50 @@
+[
+  {
+    "id": "whoosh",
+    "label": "Whoosh",
+    "file": "whoosh.mp3",
+    "duration": 0.8
+  },
+  {
+    "id": "swoosh",
+    "label": "Swoosh",
+    "file": "swoosh.mp3",
+    "duration": 0.45
+  },
+  {
+    "id": "pop",
+    "label": "Pop",
+    "file": "pop.mp3",
+    "duration": 0.18
+  },
+  {
+    "id": "click",
+    "label": "Click",
+    "file": "click.mp3",
+    "duration": 0.05
+  },
+  {
+    "id": "ding",
+    "label": "Ding",
+    "file": "ding.mp3",
+    "duration": 1.4
+  },
+  {
+    "id": "riser",
+    "label": "Riser",
+    "file": "riser.mp3",
+    "duration": 2.0
+  },
+  {
+    "id": "impact",
+    "label": "Impact",
+    "file": "impact.mp3",
+    "duration": 1.2
+  },
+  {
+    "id": "shutter",
+    "label": "Camera shutter",
+    "file": "shutter.mp3",
+    "duration": 0.3
+  }
+]
