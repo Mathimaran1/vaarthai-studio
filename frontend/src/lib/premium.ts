@@ -36,7 +36,7 @@ export const premiumFontsLoaded = () => fontsLoaded;
 export function toRenderCaption(c: Caption): RenderCaption | null {
   const p = c.style.premium;
   if (!p) return null;
-  return { id: c.id, text: c.text, start: c.start, end: c.end, x: c.x, y: c.y, maxWidth: c.maxWidth, words: c.words, preset: p };
+  return { id: c.id, text: c.text, start: c.start, end: c.end, x: c.x, y: c.y, maxWidth: c.maxWidth, align: c.style.align, words: c.words, preset: p };
 }
 
 let measureCtx: CanvasRenderingContext2D | null = null;

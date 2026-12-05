@@ -41,31 +41,34 @@ const make = (name: string, p: P): CaptionStyle => ({
 /** Built-in caption styles (original designs). Sizes are export px on a 1080-wide 9:16 frame. */
 export const BUILTIN_PRESETS: Record<string, CaptionStyle> = {
   // Popular
-  Bold: make('Bold', { font: 'Poppins', size: 64, color: '#ffffff', highlightColor: '#3ee0b5', animation: 'pop', lineSpacing: 1.2 }),
-  Pop: make('Pop', { font: 'Anton', size: 76, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.1 }),
-  Box: make('Box', { font: 'Montserrat', size: 54, color: '#ffffff', highlightColor: '#3ee0b5', strokeWidth: 0, bg: '#000000b3', animation: 'fade', wordHighlight: false, lineSpacing: 1.25 }),
-  Punch: make('Punch', { font: 'Archivo Black', size: 62, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 6, animation: 'pop' }),
-  Headline: make('Headline', { font: 'Bebas Neue', size: 84, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 0, bg: '#e11d48e6', animation: 'pop', lineSpacing: 1.05 }),
+  Bold: make('Bold', { font: 'Poppins', size: 84, color: '#ffffff', highlightColor: '#3ee0b5', animation: 'pop', lineSpacing: 1.2 }),
+  Pop: make('Pop', { font: 'Anton', size: 92, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.1 }),
+  Box: make('Box', { font: 'Montserrat', size: 81, color: '#ffffff', highlightColor: '#3ee0b5', strokeWidth: 0, bg: '#000000b3', animation: 'fade', wordHighlight: false, lineSpacing: 1.25 }),
+  Punch: make('Punch', { font: 'Archivo Black', size: 82, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 6, animation: 'pop' }),
+  Headline: make('Headline', { font: 'Bebas Neue', size: 110, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 0, bg: '#e11d48e6', animation: 'pop', lineSpacing: 1.05 }),
   // Bold
-  'Yellow Shout': make('Yellow Shout', { font: 'Montserrat', size: 64, color: '#ffd23f', highlightColor: '#ffffff', strokeWidth: 7, animation: 'bounce' }),
-  Tall: make('Tall', { font: 'Oswald', size: 70, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 5, animation: 'pop', lineSpacing: 1.1 }),
-  'Red Pop': make('Red Pop', { font: 'Rubik', size: 62, color: '#ffffff', highlightColor: '#ff4d4d', strokeWidth: 6, animation: 'bounce' }),
+  'Yellow Shout': make('Yellow Shout', { font: 'Montserrat', size: 84, color: '#ffd23f', highlightColor: '#ffffff', strokeWidth: 7, animation: 'bounce' }),
+  Tall: make('Tall', { font: 'Oswald', size: 96, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 5, animation: 'pop', lineSpacing: 1.1 }),
+  'Red Pop': make('Red Pop', { font: 'Rubik', size: 82, color: '#ffffff', highlightColor: '#ff4d4d', strokeWidth: 6, animation: 'bounce' }),
   // Fun
-  Comic: make('Comic', { font: 'Bangers', size: 74, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.05 }),
-  Bubble: make('Bubble', { font: 'Luckiest Guy', size: 64, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 7, animation: 'pop' }),
-  Candy: make('Candy', { font: 'Lilita One', size: 66, color: '#ffffff', highlightColor: '#ffd23f', stroke: '#7c3aed', strokeWidth: 7, animation: 'bounce' }),
-  Glow: make('Glow', { font: 'Righteous', size: 62, color: '#ffffff', highlightColor: '#3ee0b5', stroke: '#00b8a9', strokeWidth: 4, animation: 'fade', animLoop: 'pulse' }),
-  Marker: make('Marker', { font: 'Permanent Marker', size: 62, color: '#ffffff', highlightColor: '#ff8a3d', strokeWidth: 5, animation: 'fade' }),
-  Script: make('Script', { font: 'Pacifico', size: 60, color: '#ffffff', highlightColor: '#ff6fae', strokeWidth: 4, animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
+  Comic: make('Comic', { font: 'Bangers', size: 90, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.05 }),
+  Bubble: make('Bubble', { font: 'Luckiest Guy', size: 82, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 7, animation: 'pop' }),
+  Candy: make('Candy', { font: 'Lilita One', size: 84, color: '#ffffff', highlightColor: '#ffd23f', stroke: '#7c3aed', strokeWidth: 7, animation: 'bounce' }),
+  Glow: make('Glow', { font: 'Righteous', size: 82, color: '#ffffff', highlightColor: '#3ee0b5', stroke: '#000000', strokeWidth: 2, glow: 22, glowColor: '#3ee0b5', animation: 'fade', animLoop: 'pulse' }),
+  Marker: make('Marker', { font: 'Permanent Marker', size: 93, color: '#ffffff', highlightColor: '#ff8a3d', strokeWidth: 5, animation: 'fade' }),
+  Script: make('Script', { font: 'Pacifico', size: 84, color: '#ffffff', highlightColor: '#ff6fae', stroke: '#1a0f14', strokeWidth: 3, animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
   // Clean
-  Clean: make('Clean', { font: 'Inter', size: 56, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 3, animation: 'none' }),
-  'Soft Box': make('Soft Box', { font: 'Inter', size: 50, color: '#111111', highlightColor: '#3ee0b5', strokeWidth: 0, bg: '#ffffffe6', animation: 'fade', wordHighlight: false, lineSpacing: 1.25 }),
+  Clean: make('Clean', { font: 'Inter', size: 84, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 3, animation: 'none' }),
+  'Soft Box': make('Soft Box', { font: 'Inter', size: 75, color: '#111111', highlightColor: '#3ee0b5', strokeWidth: 0, bg: '#ffffffe6', animation: 'fade', wordHighlight: false, lineSpacing: 1.25 }),
   // Rounded faces
-  Rounded: make('Rounded', { font: 'Mukta Malar', size: 64, color: '#ffffff', highlightColor: '#3ee0b5', strokeWidth: 5, animation: 'pop', lineSpacing: 1.25 }),
-  Chunky: make('Chunky', { font: 'Baloo Thambi 2', size: 66, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.2 }),
-  Label: make('Label', { font: 'Hind Madurai', size: 56, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 0, bg: '#000000b3', animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
-  Smooth: make('Smooth', { font: 'Catamaran', size: 58, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 4, animation: 'none', lineSpacing: 1.25 }),
+  Rounded: make('Rounded', { font: 'Mukta Malar', size: 84, color: '#ffffff', highlightColor: '#3ee0b5', strokeWidth: 5, animation: 'pop', lineSpacing: 1.25 }),
+  Chunky: make('Chunky', { font: 'Baloo Thambi 2', size: 86, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.2 }),
+  Label: make('Label', { font: 'Hind Madurai', size: 84, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 0, bg: '#000000b3', animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
+  Smooth: make('Smooth', { font: 'Catamaran', size: 87, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 4, animation: 'none', lineSpacing: 1.25 }),
 };
+
+/** Near-duplicates: still render (old projects use them) but are hidden from the Styles gallery. */
+export const DEPRECATED_PRESETS = new Set(['Rounded', 'Smooth', 'Chunky', 'Label']);
 
 export const PRESET_TAGS: Record<string, PresetTag[]> = {
   Bold: ['Popular', 'Bold'], Pop: ['Popular', 'Bold'], Box: ['Popular', 'Boxed'], Punch: ['Popular', 'Bold'], Headline: ['Popular', 'Boxed'],

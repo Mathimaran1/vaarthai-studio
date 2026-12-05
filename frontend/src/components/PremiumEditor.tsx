@@ -8,6 +8,7 @@ import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
 import type { Caption } from '../types';
+import { Icons, Segmented } from './ui';
 
 const field = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -118,6 +119,14 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           onChange={(e) => setP({ entrance: { ...p.entrance, type: e.target.value as Preset['entrance']['type'], staggerMs: 40, durationMs: e.target.value === 'none' ? 0 : 180, overshoot: e.target.value === 'spring-pop' ? 1.7 : 0 } })}>
           <option value="spring-pop">Spring pop</option><option value="fade-up">Fade up</option><option value="blur-in">Blur in</option><option value="none">None</option>
         </select>
+      </Row>
+      <Row label="Align">
+        <Segmented label="Align" size="sm" value={cap.style.align ?? 'center'} className="!p-[3px] self-start"
+          options={[
+            { value: 'left', label: <Icons.AlignL size={14} />, aria: 'Left' },
+            { value: 'center', label: <Icons.AlignC size={14} />, aria: 'Centre' },
+            { value: 'right', label: <Icons.AlignR size={14} />, aria: 'Right' },
+          ]} onChange={(align) => updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, align } }))} />
       </Row>
       <Row label="Tilt"><Slider label="Rotation" value={p.rotateDeg ?? 0} min={-8} max={8} step={0.5} onChange={(v) => setP({ rotateDeg: v || undefined })} fmt={(v) => `${v}°`} /></Row>
       <div className="flex gap-1.5 pt-1">

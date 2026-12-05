@@ -77,3 +77,34 @@ def test_premium_and_fast_export(tmp_path):
     assert mid > 0.02, mid   # Glass card + text
     assert (np.abs(frame(p0, 3.0) - frame(pq, 3.0)) > 40).mean() > 0.002  # simple caption via libass in the same export
     assert (np.abs(frame(p0, 1.2) - frame(pf, 1.2)) > 40).mean() > 0.002  # fast mode still shows premium captions (approximated)
+
+
+def test_premium_alignment_in_export(tmp_path):
+    """A premium style (Hype) exported left / right: both lines share the left edge, then the right edge."""
+    from config import EXPORTS_DIR
+    vid = tmp_path / "flat.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x303030:s=720x1280:r=30:d=3", "-f", "lavfi", "-i", "sine=duration=3",
+                    "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", str(vid)], check=True)
+    with vid.open("rb") as fh:
+        up = client.post("/api/media/upload", files={"file": ("flat.mp4", fh, "video/mp4")}).json()
+    time.sleep(1.5)
+    P = presets()
+
+    def edges(align):
+        cap = {"id": "a", "text": "Naan content sales\nla work", "start": 0.0, "end": 3.0, "x": 0.5, "y": 0.5, "maxWidth": 0.86,
+               "script": "tanglish", "style": {"premium": P["hype"], "align": align}}
+        project = {"id": "al", "name": "t", "ratio": "9:16", "media": [], "musicTrack": [], "captions": [cap],
+                   "videoTrack": [{"id": "v", "mediaId": up["mediaId"], "trackStart": 0, "in": 0, "out": 3}]}
+        out = EXPORTS_DIR / run(project, burnIn=True, mode="quality").result["video"].split("/data/exports/")[1]
+        ink = np.abs(frame(out, 2.0) - 48) > 40
+        rows = np.where(ink[300:1000].sum(axis=1) > 0)[0] + 300
+        mid = (rows[0] + rows[-1]) // 2  # two lines of the same size: split the ink at its vertical middle
+        l1 = np.where(ink[rows[0]:mid].any(axis=0))[0]
+        l2 = np.where(ink[mid:rows[-1] + 1].any(axis=0))[0]
+        return (l1[0], l2[0]), (l1[-1], l2[-1])
+
+    l_left, l_right = edges("left")
+    assert abs(l_left[0] - l_left[1]) < 14, l_left                       # left: both lines start at the same x
+    r_left, r_right = edges("right")
+    assert abs(r_right[0] - r_right[1]) < 14, r_right                    # right: both lines end at the same x
+    assert l_left[1] < r_left[1] and l_right[1] < r_right[1]             # and the short second line really moved right

@@ -38,6 +38,9 @@ export type CaptionStyle = {
   animOutDur?: number;
   /** Drop shadow depth, same units as strokeWidth (0 = none). */
   shadow?: number;
+  /** Soft glow halo around the text: radius in the same units as strokeWidth (0 / unset = none). */
+  glow?: number;
+  glowColor?: string;
   /** Premium canvas preset (shared/premiumPresets.ts). When set, the canvas renderer draws this caption. */
   premium?: Preset;
 };

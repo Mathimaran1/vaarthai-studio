@@ -17,7 +17,7 @@ export const STYLE_SECTIONS = {
   background: ['bg'],
   spacing: ['lineSpacing'],
   // Whole Text tab: every look field (premium preset + preset name included).
-  text: ['font', 'bold', 'italic', 'size', 'color', 'align', 'stroke', 'strokeWidth', 'shadow', 'bg', 'lineSpacing', 'preset', 'premium'],
+  text: ['font', 'bold', 'italic', 'size', 'color', 'align', 'stroke', 'strokeWidth', 'shadow', 'glow', 'glowColor', 'bg', 'lineSpacing', 'preset', 'premium'],
   animation: ['animation', 'animOut', 'animLoop', 'animInDur', 'animOutDur'],
   highlight: ['wordHighlight', 'highlightColor', 'keywordColor'],
 } satisfies Record<string, (keyof CaptionStyle)[]>;

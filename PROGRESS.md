@@ -43,3 +43,8 @@
 - Timeline Fit leaves room for the "+" / "+ Add music" buttons (were cut off at the right edge).
 - Left tab row: wider edge fade so a half-visible tab label ("Layou") no longer shows next to the arrow.
 - Settings: two-line checkbox aligned to the first line. Not re-screenshotted (4-shot limit); tsc + tests pass.
+
+## Round 16: premium alignment
+- Cause: `layoutCaption` placed every line from the centre (`cx - lw/2`) and the renderer never received `style.align`.
+- Fix: `RenderCaption.align` (set in `toRenderCaption` and backend `render_caption`); lines now sit at the left edge / centre / right edge of the maxWidth area; glass card and glow follow the lines.
+- Tests: `render/align.test.ts` (3 premium styles x 3 alignments), `test_premium_alignment_in_export`; snapshot test still < 1%.

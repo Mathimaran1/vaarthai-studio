@@ -5,7 +5,7 @@ import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { allPresets, useSettings } from '../store/settingsStore';
 import { importFiles } from '../lib/editorActions';
-import { ANIMATIONS, PRESET_FILTERS, PRESET_TAGS, applyPreset } from '../lib/presets';
+import { ANIMATIONS, DEPRECATED_PRESETS, PRESET_FILTERS, PRESET_TAGS, applyPreset } from '../lib/presets';
 import { clipDur } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import type { Animation, CaptionStyle } from '../types';
@@ -28,7 +28,7 @@ export function StylesPanel() {
   const [menu, setMenu] = useState<{ name: string; x: number; y: number } | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof PRESET_FILTERS)[number]>('All');
-  const shown = Object.entries(presets).filter(([name]) =>
+  const shown = Object.entries(presets).filter(([name]) => !DEPRECATED_PRESETS.has(name) || name in userPresets).filter(([name]) =>
     filter === 'All' ? true : filter === 'Mine' ? name in userPresets : (PRESET_TAGS[name] || []).includes(filter));
 
   const applyOne = (name: string, p: CaptionStyle) => {

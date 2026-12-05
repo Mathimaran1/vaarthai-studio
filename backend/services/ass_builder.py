@@ -61,6 +61,14 @@ def _escape(text: str) -> str:
     return text.replace("\\", "/").replace("{", "(").replace("}", ")")
 
 
+HL_GAP_EM = 0.15  # extra gap per word boundary with word highlight: pill padding (0.15em) leaves one normal space each side
+
+
+def word_gap(style: CaptionStyle, em: float) -> float:
+    """Distance between neighbouring words: one space (+0.15em when the word highlight pill is on)."""
+    return text_width_em(style.font, " ") * em + (HL_GAP_EM * em if style.wordHighlight else 0.0)
+
+
 def font_px(style: CaptionStyle, W: int, H: int) -> float:
     """CSS-equivalent em size in output pixels."""
     return style.size * W / ref_width(W, H)
@@ -75,7 +83,7 @@ def layout_lines(cap: Caption, W: int, H: int) -> list[list[str]]:
     advances, so lines break where the browser preview breaks them."""
     em = font_px(cap.style, W, H)
     max_w = cap.maxWidth * W
-    space = text_width_em(cap.style.font, " ") * em
+    space = word_gap(cap.style, em)
     lines: list[list[str]] = []
     for manual in cap.text.split("\n"):
         cur: list[str] = []
@@ -115,6 +123,8 @@ def _render_text(
     """ASS text per line with per-word overrides (fs = em in px)."""
     primary = ass_color(style.color)
     base_bord = 0.0 if style.bg else _outline(style, fs)
+    # Extra width on the space (libass letter spacing) so the highlight pill never touches its neighbours.
+    sep = "{\\fsp%.1f} {\\fsp0}" % (HL_GAP_EM * fs) if style.wordHighlight else " "
     out_lines = []
     k = 0
     for line in lines:
@@ -134,7 +144,7 @@ def _render_text(
                 t = f"{{\\c{kw}}}{t}{{\\c{primary}}}"
             parts.append(t)
             k += 1
-        out_lines.append(" ".join(parts))
+        out_lines.append(sep.join(parts))
     return out_lines
 
 
@@ -231,26 +241,48 @@ def caption_events(cap: Caption, W: int, H: int) -> list[str]:
 
     # One event per change of active word / revealed words.
     cuts = sorted({cap.start, *(t for t in hl_starts + tw_starts if cap.start < t < cap.end)})
-    events: list[tuple[float, float, Optional[int], list[str]]] = []
+    events: list[tuple[float, float, Optional[int], list[str], Optional[int]]] = []
     for i, s in enumerate(cuts):
         e = cuts[i + 1] if i + 1 < len(cuts) else cap.end
         if e - s < 0.01:
             continue
         active = max((k for k, t in enumerate(hl_starts) if t <= s + 1e-6), default=0) if hl_starts else None
         visible = max((k for k, t in enumerate(tw_starts) if t <= s + 1e-6), default=0) if tw_starts else None
-        events.append((s, e, active, _render_text(lines, st, fs, active=active, visible_upto=visible, emphasis=emphasis)))
+        events.append((s, e, active, _render_text(lines, st, fs, active=active, visible_upto=visible, emphasis=emphasis), visible))
     if not events:
-        events.append((cap.start, cap.end, None, _render_text(lines, st, fs, emphasis=emphasis)))
+        events.append((cap.start, cap.end, None, _render_text(lines, st, fs, emphasis=emphasis), None))
 
     out = []
     geo = _geometry(cap, lines, W, H)
-    for s, e, active, line_texts in events:
+    for s, e, active, line_texts, visible in events:
         anim = _anim_tags(st, cap_len, s - cap.start, e - cap.start)
+        # Glow: the same text with a blurred, translucent outline in the glow colour, under everything else.
+        if st.glow > 0 and not st.bg:
+            for pos, text in zip(positions, _glow_lines(lines, st, fs, visible)):
+                out.append(f"Dialogue: 1,{ass_time(s)},{ass_time(e)},{style_name},,0,0,0,,{{{pos}{anim}{_glow_tags(st, fs)}}}{text}")
         # Layer 0: caption box, layer 1: highlight pill, layer 2: text — shapes never cover text.
         for layer, shape in _shapes(cap, geo, active, fs):
             out.append(f"Dialogue: {layer},{ass_time(s)},{ass_time(e)},{style_name},,0,0,0,,{{{shape[0]}{anim}}}{shape[1]}")
         for pos, text in zip(positions, line_texts):
             out.append(f"Dialogue: 2,{ass_time(s)},{ass_time(e)},{style_name},,0,0,0,,{{{pos}{anim}}}{text}")
+    return out
+
+
+def _glow_tags(st: CaptionStyle, fs: float) -> str:
+    r = st.glow * fs / 64
+    col, _ = _split_color(ass_color(st.glowColor or st.highlightColor))
+    return f"\\bord{r:.1f}\\3c{col}\\3a&H50&\\1a&HFF&\\shad0\\blur{r * 0.6:.1f}"
+
+
+def _glow_lines(lines: list[list[str]], st: CaptionStyle, fs: float, visible_upto: Optional[int]) -> list[str]:
+    out, k = [], 0
+    for line in lines:
+        parts = []
+        for tok in line:
+            t = _escape(tok)
+            parts.append(f"{{\\alpha&HFF&}}{t}" if visible_upto is not None and k > visible_upto else t)
+            k += 1
+        out.append(("{\\fsp%.1f} {\\fsp0}" % (HL_GAP_EM * fs) if st.wordHighlight else " ").join(parts))
     return out
 
 
@@ -278,7 +310,7 @@ def _geometry(cap: Caption, lines: list[list[str]], W: int, H: int) -> dict:
     st = cap.style
     em = font_px(st, W, H)
     pitch = st.lineSpacing * em
-    space = text_width_em(st.font, " ") * em
+    space = word_gap(st, em)
     n = len(lines)
     rows = []
     for i, line in enumerate(lines):

@@ -130,3 +130,33 @@ def test_tamil_falls_back_to_tamil_font_and_wraps_by_real_widths():
     wide = layout_lines(cap(text=long, style=CaptionStyle(font="Luckiest Guy")), 1080, 1920)
     assert len(narrow) < len(wide)
     assert all((Path(__file__).parent.parent / "fonts" / f).exists() for f, _w, _t in FONTS.values())
+
+
+def test_highlight_pill_leaves_one_space_each_side():
+    """The active-word pill must keep one normal space between its edge and the neighbouring words."""
+    from models import Caption, CaptionStyle
+    from services import ass_builder as ab
+    from services.fonts import text_width_em
+    W, H = 1080, 1920
+    for font in ("Poppins", "Lilita One", "Righteous", "Oswald"):
+        cap = Caption(id="a", text="Naan work pannitten", start=0, end=3, x=0.5, y=0.5, maxWidth=0.9,
+                      style=CaptionStyle(font=font, size=80, wordHighlight=True, align="center"))
+        lines = ab.layout_lines(cap, W, H)
+        geo = ab._geometry(cap, lines, W, H)
+        em = geo["em"]
+        space = text_width_em(font, " ") * em
+        (x0, w0), (x1, w1), (x2, w2) = geo["rows"][0]["words"]
+        pill_l, pill_r = x1 - 0.15 * em, x1 + w1 + 0.15 * em
+        assert abs((pill_l - (x0 + w0)) - space) < 0.5, font
+        assert abs((x2 - pill_r) - space) < 0.5, font
+        # and the ASS text really carries the extra width on each space
+        text = ab._render_text(lines, cap.style, ab.font_px(cap.style, W, H))[0]
+        assert text.count("\\fsp") == 4 and text.count(f"\\fsp{0.15 * em:.1f}") == 2
+
+
+def test_glow_adds_a_blurred_layer():
+    from models import Caption, CaptionStyle
+    from services import ass_builder as ab
+    cap = Caption(id="a", text="Naan work", start=0, end=2, style=CaptionStyle(font="Righteous", size=80, glow=22, glowColor="#3ee0b5"))
+    ev = ab.caption_events(cap, 1080, 1920)
+    assert any(e.startswith("Dialogue: 1,") and "\\blur" in e and "\\3c&HB5E03E&" in e for e in ev)

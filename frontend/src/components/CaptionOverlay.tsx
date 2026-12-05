@@ -36,7 +36,10 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
   const bord = (st.strokeWidth * fs) / 64;
   // Drop shadow: same units as the stroke; matches the ASS Shadow depth (50% black).
   const shad = ((st.shadow ?? 0) * fs) / 64;
-  const shadows = [outlineShadow(bord, st.stroke), shad > 0 ? `${shad.toFixed(2)}px ${shad.toFixed(2)}px 0 rgba(0,0,0,0.5)` : 'none'].filter((s) => s !== 'none');
+  const glowR = ((st.glow ?? 0) * fs) / 64;
+  const gc = st.glowColor || st.highlightColor;
+  const glow = glowR > 0 ? [`0 0 ${glowR * 0.5}px ${gc}`, `0 0 ${glowR}px ${gc}`, `0 0 ${glowR * 1.8}px ${gc}`] : [];
+  const shadows = [...glow, outlineShadow(bord, st.stroke), shad > 0 ? `${shad.toFixed(2)}px ${shad.toFixed(2)}px 0 rgba(0,0,0,0.5)` : 'none'].filter((s) => s !== 'none');
   return {
     // The file's own weight: no synthetic bold, so preview == export.
     fontFamily: cssFontFamily(st.font),
@@ -210,7 +213,8 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     return (
       <span key={li}>
         {toks.map((tok, ti) => {
-          if (!tok.trim()) return <span key={ti}>{tok}</span>;
+          // With word highlight each gap is one space + 0.15em, so the pill (0.15em padding) leaves one normal space on both sides.
+          if (!tok.trim()) return <span key={ti} style={st.wordHighlight ? { letterSpacing: '0.15em' } : undefined}>{tok}</span>;
           const idx = k++;
           const isActive = showHighlight && idx === activeIdx;
           const emph = words?.[idx]?.emphasis;

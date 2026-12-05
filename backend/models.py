@@ -35,6 +35,8 @@ class CaptionStyle(BaseModel):
     animInDur: float = 0.3  # seconds, In animation length (0.1–1.0)
     animOutDur: float = 0.3  # seconds, Out animation length (0.1–1.0)
     shadow: float = 0  # drop shadow depth, same units as strokeWidth
+    glow: float = 0  # soft glow radius, same units as strokeWidth
+    glowColor: Optional[str] = None
     # Premium canvas preset (shared/premiumPresets.ts format). When set, the
     # caption is drawn by the canvas renderer instead of libass.
     premium: Optional[dict] = None

@@ -90,7 +90,7 @@ export const PREMIUM_PRESETS: Preset[] = [
   {
     id: 'glass', name: 'Glass card', font: 'Poppins', weight: 600, sizePctOfWidth: 6.9, case: 'none', tracking: 0,
     fill: { type: 'solid', color: '#ffffff' },
-    box: { color: 'rgba(14,14,18,0.55)', radiusEm: 0.55, padEm: [0.55, 0.38], borderColor: 'rgba(255,255,255,0.14)', frost: true },
+    box: { color: 'rgba(14,14,18,0.8)', radiusEm: 0.55, padEm: [0.65, 0.46], borderColor: 'rgba(255,255,255,0.38)', frost: true },
     active: { color: '#3ee0b5' }, entrance: { type: 'fade-up', staggerMs: 30, durationMs: 200, overshoot: 0 }, tileBg: '#2a2f22',
   },
   {

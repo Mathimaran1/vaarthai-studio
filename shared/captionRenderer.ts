@@ -15,6 +15,7 @@ export type RenderCaption = {
   x: number; // 0–1 centre
   y: number;
   maxWidth: number; // 0–1 of frame width
+  align?: 'left' | 'center' | 'right'; // lines align inside the maxWidth area (default centre)
   words?: RenderWord[];
   preset: Preset;
 };
@@ -162,19 +163,25 @@ export function layoutCaption(ctx: Ctx, c: RenderCaption, W: number, H: number):
   const cy = c.y * H;
   let top = cy - totalH / 2;
   const laid: LaidWord[] = [];
-  let boxW = 0;
+  // Lines align inside the caption's width area: left edge / centre / right edge. Cards and glow follow the lines (bounding box).
+  const align = c.align ?? 'center';
+  const areaL = cx - maxW / 2;
+  const areaR = cx + maxW / 2;
+  let minX = Infinity;
+  let maxX = -Infinity;
   lines.forEach((line, li) => {
     const lw = lineWidth(line);
-    boxW = Math.max(boxW, lw);
     const baseline = top + (heights[li] - lineSizes[li] * LINE_HEIGHT) / 2 + lineSizes[li] * (ASCENT + (LINE_HEIGHT - ASCENT - DESCENT) / 2);
-    let x = cx - lw / 2;
+    let x = align === 'left' ? areaL : align === 'right' ? areaR - lw : cx - lw / 2;
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x + lw);
     for (const t of line) {
       laid.push({ index: t.index, text: t.text, x, baseline, width: t.w, size: t.size, family: t.family, tracking: t.tracking, color: t.color, keyword: t.keyword, label: t.label });
       x += t.w + space(t);
     }
     top += heights[li];
   });
-  return { words: laid, box: { x: cx - boxW / 2, y: cy - totalH / 2, w: boxW, h: totalH }, size, cx, cy };
+  return { words: laid, box: { x: minX, y: cy - totalH / 2, w: maxX - minX, h: totalH }, size, cx, cy };
 }
 
 // ---------------------------------------------------------------------------

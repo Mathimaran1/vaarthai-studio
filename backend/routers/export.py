@@ -105,6 +105,7 @@ def finish(job: Job, req: ExportRequest, out, out_dir, base, captions, W, H) -> 
 def render_caption(c: Caption) -> dict:
     """Caption in the shape shared/captionRenderer.ts expects."""
     return {"id": c.id, "text": c.text, "start": c.start, "end": c.end, "x": c.x, "y": c.y, "maxWidth": c.maxWidth,
+            "align": c.style.align,
             "words": [w.model_dump(exclude_none=True) for w in (c.words or [])] or None, "preset": c.style.premium}
 
 
