@@ -43,9 +43,19 @@ export function trackWithRoom(p: Project, kind: TrackKind, start: number, end: n
   return { project, trackId: track.id };
 }
 
+/** New text layers that overlap others in time get a free vertical slot, so stacked headlines don't cover each other (or the whole video). */
+function freeTextY(p: Project, layer: TextLayer): number {
+  const others = layersOf(p).filter((l): l is TextLayer => l.kind === 'text' && l.start < layer.end - 1e-3 && l.end > layer.start + 1e-3);
+  const y0 = layer.transform.y;
+  const free = (y: number) => others.every((o) => Math.abs(o.transform.y - y) >= 0.16);
+  if (free(y0)) return y0;
+  return [0.2, 0.8, 0.5, 0.65, 0.35, 0.12, 0.9].find(free) ?? y0;
+}
+
 export function addLayer(p: Project, layer: Layer, kind: TrackKind, preferTrack?: string): Project {
   const { project, trackId } = trackWithRoom(p, kind, layer.start, layer.end, preferTrack);
-  return { ...project, layers: [...layersOf(project), { ...layer, trackId }] };
+  const placed = layer.kind === 'text' ? { ...layer, transform: { ...layer.transform, y: freeTextY(p, layer) } } : layer;
+  return { ...project, layers: [...layersOf(project), { ...placed, trackId }] };
 }
 
 export function updateLayer(p: Project, id: string, fn: (l: Layer) => Layer): Project {
@@ -144,7 +154,12 @@ export function setTransition(l: VisualLayer, where: 'in' | 'out', tr: Transitio
 export function addOverlayMedia(p: Project, m: MediaItem, start: number, trackId?: string): { project: Project; layerId: string } {
   const ratio = p.ratio === '9:16' ? 9 / 16 : p.ratio === '1:1' ? 1 : 16 / 9;
   const dur = m.kind === 'image' ? 5 : m.animated ? Math.max(3, m.duration || 3) : m.duration || 4;
-  const l = newMediaLayer(m, Math.max(0, start), 'full', ratio, dur);
+  let l = newMediaLayer(m, Math.max(0, start), 'full', ratio, dur);
+  // Opaque media: fit inside the frame at 80% so the video stays visible around it (alpha/animated media keep their own shape).
+  if (!m.alpha && !m.animated) {
+    const f = fitLayer(l, m, p.ratio, 'fit');
+    l = { ...f, transform: { ...f.transform, w: r3(f.transform.w * 0.8), h: r3(f.transform.h * 0.8) } };
+  }
   if (trackId && tracksOf(p).some((t) => t.id === trackId && t.kind === 'overlay') && trackFree(p, trackId, l.start, l.end)) {
     return { project: { ...p, layers: [...layersOf(p), { ...l, trackId }] }, layerId: l.id };
   }

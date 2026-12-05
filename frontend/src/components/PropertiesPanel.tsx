@@ -13,7 +13,7 @@ import { HIGHLIGHT_SWATCHES, TEXT_SWATCHES, applyPreset } from '../lib/presets';
 import FontPicker from './FontPicker';
 import { LayerProps, MainClipExtras, TransitionProps } from './LayerProps';
 import PremiumEditor from './PremiumEditor';
-import { STYLE_SECTIONS, applyStyleToAll, clipDur, setCaptionText, timelineDuration } from '../lib/projectOps';
+import { STYLE_SECTIONS, applyPositionToAll, applyStyleToAll, clipDur, setCaptionText, timelineDuration } from '../lib/projectOps';
 import { formatClock, formatTenths } from '../lib/time';
 import { DIMS } from './ExportDialog';
 import type { AnimLoop, AnimOut, Animation, Caption, CaptionStyle } from '../types';
@@ -144,7 +144,8 @@ function useApplyAll(cap: Caption) {
   const toast = useEditor((s) => s.toast);
   return (section: keyof typeof STYLE_SECTIONS) => {
     const n = useProjectStore.getState().project?.captions.length ?? 0;
-    update((p) => applyStyleToAll(p, cap.id, STYLE_SECTIONS[section]));
+    // The Text tab's footer button also copies where the caption sits (position + width).
+    update((p) => (section === 'text' ? applyPositionToAll(applyStyleToAll(p, cap.id, STYLE_SECTIONS[section]), cap.id) : applyStyleToAll(p, cap.id, STYLE_SECTIONS[section])));
     toast({ kind: 'success', text: `Applied to ${n} caption${n === 1 ? '' : 's'}`, action: { label: 'Undo', run: () => undo() } });
   };
 }
@@ -154,7 +155,7 @@ function ApplyAllFooter({ cap, section }: { cap: Caption; section: 'text' | 'ani
   return (
     <div className="shrink-0 border-t border-line p-3 bg-panel">
       <button type="button" className="btn-soft h-8 w-full text-xs" onClick={() => applyAll(section)}
-        title={section === 'text' ? 'Copy font, size, colour, stroke, shadow, background, alignment and spacing (not text, timing or position)' : 'Copy In / Out / Loop animations and durations'}>
+        title={section === 'text' ? 'Copy font, size, colour, stroke, shadow, background, alignment and spacing and position (not text or timing)' : 'Copy In / Out / Loop animations and durations'}>
         Apply to all captions
       </button>
     </div>

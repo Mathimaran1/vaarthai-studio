@@ -63,6 +63,25 @@ export default function Timeline() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const overlayPick = useRef(false);
+  const vRef = useRef<HTMLDivElement>(null);
+  const headBottomRef = useRef<HTMLDivElement>(null);
+  const contBottomRef = useRef<HTMLDivElement>(null);
+  /** Keep the Main/Music/SFX block visible: when it would be below the visible area, shift it up over the scrolled tracks. */
+  const pinBottom = () => {
+    const v = vRef.current, hb = headBottomRef.current, cb = contBottomRef.current;
+    if (!v || !hb || !cb) return;
+    hb.style.transform = cb.style.transform = '';
+    const shift = Math.min(0, v.getBoundingClientRect().bottom - hb.getBoundingClientRect().bottom - 4);
+    hb.style.transform = cb.style.transform = shift ? `translateY(${shift}px)` : '';
+  };
+  useLayoutEffect(pinBottom);
+  useEffect(() => {
+    const v = vRef.current;
+    if (!v) return;
+    const ro = new ResizeObserver(pinBottom);
+    ro.observe(v);
+    return () => ro.disconnect();
+  }, []);
   const [addMenu, setAddMenu] = useState(false);
   const musicRef = useRef<HTMLInputElement>(null);
   const drag = useRef<DragState | null>(null);
@@ -393,20 +412,22 @@ export default function Timeline() {
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; void importFiles(f, 'music', previewQuality); }} />
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto flex">
+      <div ref={vRef} onScroll={pinBottom} className="flex-1 min-h-0 overflow-y-auto flex">
         {/* Track headers */}
-        <div className="shrink-0 flex flex-col border-r border-line pb-3 bg-panel" style={{ width: HEAD_W, gap: GAP }}>
+        <div className="shrink-0 flex flex-col border-r border-line pb-3 bg-panel self-start min-h-full" style={{ width: HEAD_W, gap: GAP }}>
           <div className="shrink-0" style={{ height: ROW.ruler }} />
           {textTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.text} />)}
           <TrackHead h={capRowH} icon={<Icons.Text size={14} />} name="Captions" f={flags('captions')} onToggle={(k) => setFlag('captions', k)} canMute={false} />
           {overlayTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.overlay} />)}
           <div className="shrink-0" style={{ height: LROW.newZone }} />
+          <div ref={headBottomRef} className="relative z-20 flex flex-col bg-panel" style={{ gap: GAP }}>
           <TrackHead h={ROW.video} icon={<Icons.Film size={14} />} name="Main" f={flags('video')} onToggle={(k) => setFlag('video', k)} canMute />
           <TrackHead h={ROW.music} icon={<Icons.Audio size={14} />} name="Music" f={flags('music')} onToggle={(k) => setFlag('music', k)} canMute canHide={false} />
           {sfxTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.sfx} />)}
+          </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative pb-3" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        <div ref={scrollRef} className="flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative pb-3 self-start min-h-full" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div className="relative flex flex-col" style={{ width, gap: GAP, paddingLeft: PAD_L, paddingRight: 12 }}>
             {/* Ruler */}
             <div className="relative border-b border-[#222228] cursor-pointer" style={{ height: ROW.ruler }}
@@ -475,6 +496,8 @@ export default function Timeline() {
             <NewOverlayZone h={LROW.newZone} timeAt={timeAt} />
             </div>
 
+            {/* Main, Music and sound effects stay pinned to the bottom edge while the tracks above scroll. */}
+            <div ref={contBottomRef} className="relative z-20 flex flex-col bg-bar" style={{ gap: GAP, marginLeft: -PAD_L, paddingLeft: PAD_L, marginRight: -12, paddingRight: 12, boxShadow: '0 -8px 8px -8px rgba(0,0,0,.6)' }}>
             {/* Video track */}
             <div data-main-row className={`relative ${flags('video').hidden ? 'opacity-40' : ''}`} style={{ height: ROW.video }} onDragOver={(e) => e.preventDefault()} onDrop={onDropMedia('video')} onPointerDown={emptyClick}>
               {project.videoTrack.map((c) => {
@@ -536,6 +559,7 @@ export default function Timeline() {
             </div>
 
             {sfxTracks.map((t) => <LayerRow key={t.id} track={t} h={LROW.sfx} zoom={zoom} timeAt={timeAt} snapT={snapT} />)}
+            </div>
 
             {/* Playhead: white line with a handle on the ruler */}
             <div className="absolute top-0 bottom-0 w-px bg-white z-30 pointer-events-none" style={{ left: PAD_L + time * zoom }}>

@@ -9,6 +9,13 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { useStore } from 'zustand';
 import type { Caption, Project } from '../types';
+import { fixCaptionWords } from '../lib/projectOps';
+
+/** Fix stale caption word timings; keeps object identity when nothing changed. */
+const withFixedWords = (p: Project): Project => {
+  const caps = p.captions.map(fixCaptionWords);
+  return caps.some((c, i) => c !== p.captions[i]) ? { ...p, captions: caps } : p;
+};
 
 type ProjectState = {
   project: Project | null;
@@ -24,7 +31,7 @@ export const useProjectStore = create<ProjectState>()(
     (set, get) => ({
       project: null,
       load: (p) => {
-        set({ project: p });
+        set({ project: p ? withFixedWords(p) : p });
         useProjectStore.temporal.getState().clear();
       },
       update: (fn) => {
@@ -32,7 +39,7 @@ export const useProjectStore = create<ProjectState>()(
         if (!p) return;
         const next = fn(p);
         if (next === p) return;
-        set({ project: { ...next, updatedAt: new Date().toISOString() } });
+        set({ project: { ...withFixedWords(next), updatedAt: new Date().toISOString() } });
       },
       updateCaption: (id, patch) =>
         get().update((p) => ({

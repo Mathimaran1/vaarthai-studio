@@ -44,6 +44,13 @@ export function applyStyleToAll(p: Project, sourceId: string, keys: readonly (ke
   };
 }
 
+/** Copy position (x, y) and max width from one caption to every caption. */
+export function applyPositionToAll(p: Project, sourceId: string): Project {
+  const src = p.captions.find((c) => c.id === sourceId);
+  if (!src) return p;
+  return { ...p, captions: p.captions.map((c) => (c.id === sourceId ? c : { ...c, x: src.x, y: src.y, maxWidth: src.maxWidth })) };
+}
+
 /** Timeline duration of a clip (source span ÷ speed). */
 export const clipDur = (c: Clip) => Math.max(0, (c.out - c.in) / (c.speed || 1));
 
@@ -230,6 +237,23 @@ export function retimeCaption(c: Caption, start: number, end: number): Caption {
   const k = (end - start) / Math.max(0.001, c.end - c.start);
   const words = c.words.map((w) => ({ ...w, start: round(start + (w.start - c.start) * k), end: round(start + (w.end - c.start) * k) }));
   return { ...c, start, end, words };
+}
+
+/**
+ * Safety net: if any word timing falls outside its caption (stale timings after a caption was re-timed or synced badly),
+ * respace the words across the caption by word length so the word highlight still follows the caption. Returns the same
+ * object when the timings are fine.
+ */
+export function fixCaptionWords(c: Caption): Caption {
+  const ws = c.words;
+  if (!ws?.length) return c;
+  const tol = 0.05;
+  if (ws[0].start >= c.start - tol && ws[ws.length - 1].end <= c.end + tol && ws.every((w) => w.end >= w.start)) return c;
+  const len = ws.map((w) => Math.max(2, w.text.replace(/[^\p{L}\p{N}]/gu, '').length + 1));
+  const sum = len.reduce((a, b) => a + b, 0);
+  const dur = c.end - c.start;
+  let t = c.start;
+  return { ...c, words: ws.map((w, i) => { const d = (dur * len[i]) / sum; const o = { ...w, start: round(t), end: round(t + d) }; t += d; return o; }) };
 }
 
 /** When caption text is edited, keep word timings only if the word count still matches. */

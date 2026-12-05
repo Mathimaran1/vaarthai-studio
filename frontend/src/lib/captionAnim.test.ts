@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Caption, Project } from '../types';
 import { DEFAULT_STYLE } from './presets';
-import { applyStyleToAll, emptyProject, STYLE_SECTIONS } from './projectOps';
+import { fixCaptionWords, applyPositionToAll, applyStyleToAll, emptyProject, STYLE_SECTIONS } from './projectOps';
 import { animDurations, animProgress, captionAnimFrame, revealCount } from '../../../shared/captionAnim.ts';
 
 describe('caption animation progress', () => {
@@ -62,5 +62,24 @@ describe('apply style to all captions', () => {
     expect(p.captions[1].style.align).toBe('left');
     expect(p.captions[1].style.size).toBe(DEFAULT_STYLE.size);
     expect(p.captions[1].style.color).toBe(DEFAULT_STYLE.color);
+  });
+
+  it('position copy moves every caption to the source position and width, text and timing untouched', () => {
+    const base = project();
+    base.captions[0] = { ...base.captions[0], x: 0.3, y: 0.2, maxWidth: 0.5 };
+    const p = applyPositionToAll(base, 'src');
+    for (const c of p.captions) expect([c.x, c.y, c.maxWidth]).toEqual([0.3, 0.2, 0.5]);
+    expect(p.captions.map((c) => [c.text, c.start, c.end])).toEqual(base.captions.map((c) => [c.text, c.start, c.end]));
+  });
+
+  it('fixCaptionWords respaces stale word timings and leaves good ones alone', () => {
+    const base = cap('w', 10, 'one two three four', { ...DEFAULT_STYLE });
+    const good = { ...base, words: [0, 1, 2, 3].map((i) => ({ text: 'w' + i, start: 10 + i * 0.25, end: 10.25 + i * 0.25 })) };
+    expect(fixCaptionWords(good)).toBe(good);
+    const stale = { ...base, words: [0, 1, 2, 3].map((i) => ({ text: 'word' + i, start: 40 + i, end: 41 + i })) };
+    const fixed = fixCaptionWords(stale);
+    expect(fixed.words![0].start).toBeCloseTo(base.start, 2);
+    expect(fixed.words![3].end).toBeCloseTo(base.end, 2);
+    expect(fixed.words!.every((w, i, a) => i === 0 || w.start >= a[i - 1].end - 1e-6)).toBe(true);
   });
 });
