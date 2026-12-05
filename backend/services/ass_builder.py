@@ -229,7 +229,9 @@ def caption_events(cap: Caption, W: int, H: int) -> list[str]:
     # Highlight: real word timings (clamped to the caption), else spread over the caption.
     hl_starts: list[float] = []
     if st.wordHighlight:
-        if cap.words and len(cap.words) <= n_tok:
+        # Stale word timings (outside the caption's own range) are ignored: spread evenly instead.
+        fresh = bool(cap.words) and all(cap.start - 0.05 <= w.start <= cap.end + 0.05 for w in cap.words)
+        if fresh and len(cap.words) <= n_tok:
             hl_starts = [max(cap.start, w.start) for w in cap.words]
         else:
             hl_starts = [cap.start + cap_len * i / n_tok for i in range(n_tok)]

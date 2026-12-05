@@ -449,3 +449,24 @@ export function neighbourBounds(caps: Caption[], id: string): { min: number; max
 export const refWidth = (ratio: Ratio) => (ratio === '16:9' ? 1920 : 1080);
 /** Default caption size by ratio (export px). */
 export const defaultSize = (ratio: Ratio) => (ratio === '16:9' ? 56 : 64);
+
+/** Existing + new captions after Generate / Import / Paste. 'replace' drops the old ones; 'keep' adds the new ones on top.
+ *  Overlaps are resolved either way, so a project never ends up with two caption layers on screen at once. */
+export function mergeCaptions(existing: Caption[], incoming: Caption[], mode: 'replace' | 'keep'): Caption[] {
+  return fixOverlaps(mode === 'replace' ? incoming : [...existing, ...incoming]);
+}
+
+/** Captions that overlap another caption in time AND sit at a similar position (so they would draw on top of each other). */
+export function overlappingSimilarIds(caps: Caption[], maxDy = 0.12): Set<string> {
+  const sorted = sortCaptions(caps);
+  const out = new Set<string>();
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length && sorted[j].start < sorted[i].end - 0.001; j++) {
+      if (Math.abs(sorted[i].y - sorted[j].y) <= maxDy && Math.abs(sorted[i].x - sorted[j].x) <= 0.5) {
+        out.add(sorted[i].id);
+        out.add(sorted[j].id);
+      }
+    }
+  }
+  return out;
+}

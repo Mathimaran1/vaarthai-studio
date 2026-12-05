@@ -188,6 +188,11 @@ def _get_model():
 
 
 _LANG = {"tanglish": "ta", "tamil": "ta", "english": "en"}
+# A few typical words so Whisper stays in the right language/spelling and hallucinates less (never auto-detected per segment).
+_PROMPT = {
+    "ta": "வணக்கம். Vanakkam friends, naan solren, ungalukku theriyuma? Content, video, tips, family, diabetes, doctor, DM pannunga.",
+    "en": "Hello friends, today I will share some simple tips about health, family, content and video.",
+}
 
 
 def transcribe(
@@ -226,6 +231,7 @@ def transcribe(
     segments_iter, _info = model.transcribe(
         load_wav(wav),
         language=_LANG.get(language, "ta"),
+        initial_prompt=_PROMPT[_LANG.get(language, "ta")],
         word_timestamps=True,
         vad_filter=True,
         beam_size=5,

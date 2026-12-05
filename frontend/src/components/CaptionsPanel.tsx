@@ -11,20 +11,40 @@ import {
 } from '../lib/api';
 import { parseCaptions, type ParsedCaption } from '../lib/parseCaptions';
 import { defaultY } from '../lib/presets';
-import { distributeWords, fixOverlaps, overlappingIds, setCaptionText, sortCaptions, uid, videoDuration } from '../lib/projectOps';
+import { distributeWords, fixOverlaps, mergeCaptions, overlappingIds, setCaptionText, sortCaptions, uid, videoDuration } from '../lib/projectOps';
 import { formatTenths } from '../lib/time';
 import type { Caption, Project } from '../types';
 import { Check, Icons, ProgressBar, Segmented } from './ui';
+import { askReplaceExisting, useReplaceDialog } from '../lib/replaceDialog';
 import { addLayer, newTextLayer, pruneTracks } from '../lib/layerOps';
 
 export const CAPTION_VIEWS: [CaptionsTab, string][] = [
   ['auto', 'Auto captions'], ['local', 'Local captions'], ['paste', 'Paste script'], ['list', 'Caption list'],
 ];
 
+function ReplaceDialog() {
+  const { count, resolve } = useReplaceDialog();
+  if (!resolve) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true" aria-label="Replace existing captions">
+      <div className="w-[380px] bg-raised border border-line2 rounded-[14px] p-[22px] flex flex-col gap-3 text-[13px]">
+        <h3 className="text-sm font-semibold">This project already has {count} caption{count === 1 ? '' : 's'}</h3>
+        <p className="text-muted">Replace them with the new ones, or keep both? Keeping both can put two caption layers on screen at once.</p>
+        <div className="flex gap-2 justify-end">
+          <button type="button" className="h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel" onClick={() => resolve(null)}>Cancel</button>
+          <button type="button" className="h-8 px-3 text-xs rounded-md bg-[#26262c] text-ink hover:bg-sel" onClick={() => resolve('keep')}>Keep both</button>
+          <button type="button" autoFocus className="btn-primary h-8 px-3 text-xs" onClick={() => resolve('replace')}>Replace existing captions</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CaptionsPanel() {
   const tab = useEditor((s) => s.captionsTab);
   return (
     <div className="p-3 flex flex-col gap-2 text-[13px]">
+      <ReplaceDialog />
       {tab === 'auto' && <AutoCaptions />}
       {tab === 'local' && <LocalCaptions />}
       {tab === 'paste' && <PasteScript />}
@@ -79,7 +99,7 @@ async function addParsed(parsed: ParsedCaption[], timed: boolean, opts: { sync: 
     });
   }
   // Captions live on one lane: resolve any overlap with existing captions.
-  store.update((q) => ({ ...q, captions: fixOverlaps(opts.clear ? caps : [...q.captions, ...caps]) }));
+  store.update((q) => ({ ...q, captions: mergeCaptions(q.captions, caps, opts.clear ? 'replace' : 'keep') }));
   return caps.length;
 }
 
@@ -128,6 +148,13 @@ function AutoCaptions() {
 
   async function run() {
     const p = useProjectStore.getState().project!;
+    // Ask first (not after minutes of listening): never silently add a second caption layer.
+    let replaceMode: 'replace' | 'keep' = 'replace';
+    if (o.mode === 'full') {
+      const choice = await askReplaceExisting(p.captions.length);
+      if (!choice) return;
+      replaceMode = choice;
+    } else if (!o.clear) replaceMode = 'keep';
     const base = defaultCaptionStyle(p.ratio);
     const style = { ...base, wordHighlight: o.wordHighlight };
     try {
@@ -152,7 +179,7 @@ function AutoCaptions() {
         toast({ kind: n ? 'success' : 'info', text: n ? `Added ${n} key-phrase text layers. Edit them in the Text tracks above the captions.` : 'No key phrases found.' });
       } else if (job.status === 'done' && job.result) {
         const caps = job.result.captions;
-        useProjectStore.getState().update((q) => ({ ...q, captions: fixOverlaps(o.clear ? caps : [...q.captions, ...caps]) }));
+        useProjectStore.getState().update((q) => ({ ...q, captions: mergeCaptions(q.captions, caps, replaceMode === 'replace' ? 'replace' : 'keep') }));
         job.result.warnings.forEach((w) => toast({ kind: 'info', text: w, action: w.includes('ollama serve') ? { label: 'Try again', run: () => void run() } : undefined }));
         afterAdd(caps.length);
       } else if (job.status === 'error' && job.error) {
@@ -182,7 +209,7 @@ function AutoCaptions() {
       <Segmented label="Caption mode" size="sm" value={o.mode} onChange={(v) => setO({ ...o, mode: v })}
         options={[{ value: 'full', label: 'Full' }, { value: 'keyphrases', label: 'Key phrases only' }]} />
       {o.mode === 'keyphrases' && <p className="m-0 -mt-1 text-faint text-[11px] leading-snug">Picks one short phrase (2–6 words) every 3–6 s and shows it as a Hook stack, or a Big number when it has a number, in the top third.</p>}
-      <Check checked={o.clear} onChange={(v) => setO({ ...o, clear: v })}>{o.mode === 'full' ? 'Clear current captions' : 'Replace earlier key phrases'}</Check>
+      {o.mode === 'keyphrases' && <Check checked={o.clear} onChange={(v) => setO({ ...o, clear: v })}>Replace earlier key phrases</Check>}
 
       {running ? (
         <div className="flex flex-col gap-2 bg-raised rounded-lg p-2.5" role="status">
@@ -234,7 +261,6 @@ function AutoCaptions() {
 
 function LocalCaptions() {
   const [sync, setSync] = useState(true);
-  const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -253,7 +279,9 @@ function LocalCaptions() {
         toast({ kind: 'error', text: `No captions found in ${file.name}.` });
         return;
       }
-      afterAdd(await addParsed(r.captions, r.timed, { sync, clear }));
+      const choice = await askReplaceExisting(useProjectStore.getState().project!.captions.length);
+      if (!choice) return;
+      afterAdd(await addParsed(r.captions, r.timed, { sync, clear: choice === 'replace' }));
     } catch (e) {
       toast({ kind: 'error', text: e instanceof Error ? e.message : 'Import failed' });
     } finally {
@@ -276,7 +304,6 @@ function LocalCaptions() {
       </div>
       <p className="m-0 text-muted text-xs leading-snug">In .txt files leave a blank line between captions; lines without one stay in the same caption.</p>
       <Check checked={sync} onChange={setSync}>Sync timing to audio</Check>
-      <Check checked={clear} onChange={setClear}>Clear current captions</Check>
     </>
   );
 }
@@ -288,7 +315,6 @@ function LocalCaptions() {
 function PasteScript() {
   const [text, setText] = useState('');
   const [sync, setSync] = useState(true);
-  const [clear, setClear] = useState(false);
   const [busy, setBusy] = useState(false);
   const toast = useEditor((s) => s.toast);
   const afterAdd = useAfterAdd();
@@ -298,7 +324,9 @@ function PasteScript() {
     if (!parsed.captions.length) return;
     setBusy(true);
     try {
-      afterAdd(await addParsed(parsed.captions, parsed.timed, { sync, clear }));
+      const choice = await askReplaceExisting(useProjectStore.getState().project!.captions.length);
+      if (!choice) return;
+      afterAdd(await addParsed(parsed.captions, parsed.timed, { sync, clear: choice === 'replace' }));
       setText('');
     } catch (e) {
       toast({ kind: 'error', text: e instanceof Error ? e.message : 'Could not add captions' });
@@ -315,7 +343,6 @@ function PasteScript() {
         className="rounded-lg bg-field text-ink p-2.5 leading-relaxed resize-y placeholder:text-[#6b6b75]" />
       <span className="text-faint text-xs" aria-live="polite">{parsed.captions.length} caption{parsed.captions.length === 1 ? '' : 's'}{parsed.format === 'words' ? ` · word timings detected (${parsed.captions.reduce((n, c) => n + (c.words?.length ?? 0), 0)} words, exact times kept)` : parsed.format !== 'plain' ? ` · ${parsed.format.toUpperCase()} detected` : ''}</span>
       {parsed.format !== 'words' && <Check checked={sync} onChange={setSync}>Sync timing to audio</Check>}
-      <Check checked={clear} onChange={setClear}>Clear current captions</Check>
       <button type="button" disabled={!parsed.captions.length || busy} onClick={add} className="btn-primary h-10 text-sm">{busy ? 'Syncing…' : 'Add captions'}</button>
     </>
   );

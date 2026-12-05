@@ -8,6 +8,7 @@ from fastapi import APIRouter, BackgroundTasks
 from config import CACHE_DIR
 from jobs import FriendlyError, Job, create_job, run_job
 from models import ConvertRequest, GenerateRequest, SyncRequest
+from services import transcript_filter
 from services import ffmpeg_service, media_store, tanglish_service, timing_service, whisper_service
 from services.timeline import resolve_video_clips, timeline_key
 
@@ -61,6 +62,9 @@ def _generate(job: Job, req: GenerateRequest, clips: list[dict]) -> dict:
 
     segments = whisper_service.transcribe(wav, opts.language, total, job, lambda p: job.update(0.08 + p * 0.55),
                                           on_segment)
+    segments, removed = transcript_filter.clean_segments(segments)
+    if removed:
+        job.warnings.append(f"{removed} words removed (other scripts or repeated loops).")
     if not segments:
         raise FriendlyError("no_speech", "We could not hear anyone speaking in this video. "
                             "You can still import or paste captions yourself.")
@@ -115,7 +119,7 @@ def _generate(job: Job, req: GenerateRequest, clips: list[dict]) -> dict:
             job.warnings.append("Keyword highlight and emoji need Ollama, so they were skipped.")
 
     job.update(1.0, "Done")
-    return {"captions": captions, "warnings": job.warnings}
+    return {"captions": captions, "warnings": job.warnings, "wordsRemoved": removed}
 
 
 @router.post("/sync")

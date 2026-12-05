@@ -8,7 +8,7 @@ import { beginGesture, endGesture, redo, undo, useHistory, useProjectStore } fro
 import { useSettings } from '../store/settingsStore';
 import { addCaptionAtPlayhead, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
 import { PEAKS_PER_SECOND, usePeaks } from '../lib/peaks';
-import { MIN_CAPTION, addMusicAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
+import { MIN_CAPTION, addMusicAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import { useFilmstrip } from '../lib/thumbs';
 import { useViewport } from '../lib/useViewport';
@@ -368,6 +368,7 @@ export default function Timeline() {
   const sel = (k: string, id: string) => selection?.kind === k && selection.id === id;
   const videoEnd = project.videoTrack.reduce((a, c) => a + clipDur(c), 0);
   const capRowH = ROW.captions;
+  const clashing = useMemo(() => overlappingSimilarIds(project.captions), [project.captions]);
   const capH = ROW.captions;
   const emptyClick = (e: React.PointerEvent) => {
     if (e.target === e.currentTarget) {
@@ -461,16 +462,20 @@ export default function Timeline() {
             <div className={`relative ${flags('captions').hidden ? 'opacity-40' : ''}`} style={{ height: capRowH }} onPointerDown={emptyClick}>
               {project.captions.map((c) => {
                 const on = sel('caption', c.id);
+                const overlaps = clashing.has(c.id);
                 return (
                   <div key={c.id} role="button" tabIndex={0} aria-label={`Caption ${formatShort(c.start)}: ${c.text.replace(/\n/g, ' ')}`}
                     onPointerDown={(e) => { select({ kind: 'caption', id: c.id }); startDrag(e, { kind: 'cap-move', id: c.id, px: e.clientX, orig: c, moved: false }, 'captions'); }}
                     onDoubleClick={() => !flags('captions').locked && set({ editingId: c.id, playing: false })}
                     onKeyDown={(e) => { if (e.key === 'Enter') { select({ kind: 'caption', id: c.id }); seek(c.start); } }}
-                    title={`${formatShort(c.start)} – ${formatShort(c.end)}: ${c.text.replace(/\n/g, ' ')}`}
+                    title={`${overlaps ? 'Overlaps another caption. ' : ''}${formatShort(c.start)} – ${formatShort(c.end)}: ${c.text.replace(/\n/g, ' ')}`}
                     className={`absolute rounded-md text-[11px] flex items-center overflow-hidden whitespace-nowrap bg-capblock text-[#fbe3ec] ${on ? 'ring-2 ring-mint z-10' : ''} ${flags('captions').locked ? 'cursor-default' : 'cursor-grab'}`}
                     style={{ left: c.start * zoom, width: Math.max(4, (c.end - c.start) * zoom - 2), height: capH }}>
+                    {overlaps && (
+                      <span aria-label="Overlaps another caption" title="Overlaps another caption" className="absolute left-1 top-0.5 z-10 text-[10px] leading-none text-[#ffd23f]">⚠</span>
+                    )}
                     {(c.end - c.start) * zoom > 60 && (
-                      <span className="px-2 truncate pointer-events-none">{c.text.replace(/\n/g, ' ')}</span>
+                      <span className={`${overlaps ? 'pl-5 pr-2' : 'px-2'} truncate pointer-events-none`}>{c.text.replace(/\n/g, ' ')}</span>
                     )}
                     {!flags('captions').locked && (
                       <>

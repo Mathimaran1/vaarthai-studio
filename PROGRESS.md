@@ -48,3 +48,8 @@
 - Cause: `layoutCaption` placed every line from the centre (`cx - lw/2`) and the renderer never received `style.align`.
 - Fix: `RenderCaption.align` (set in `toRenderCaption` and backend `render_caption`); lines now sit at the left edge / centre / right edge of the maxWidth area; glass card and glow follow the lines.
 - Tests: `render/align.test.ts` (3 premium styles x 3 alignments), `test_premium_alignment_in_export`; snapshot test still < 1%.
+
+## Round 17: caption layers + transcript clean-up
+- Diagnosis: the 4K "WhatsApp-Video…52025-PM.mp4" source has an old boxed caption set burned in, so the export shows it under the app's captions (not a duplicate in the project: 9 captions, 0 overlaps).
+- Whisper ran with language="ta" (forced, tanglish/tamil), no initial_prompt; transcript contained "ссыл" (Cyrillic) and "완전yaal" (Hangul), only 9 captions to 30 s.
+- Fix: initial_prompt, `services/transcript_filter.py` (foreign scripts, 4+ loops, "N words removed" warning), Replace/Keep-both dialog, timeline overlap warning, stale word timings ignored (no stray pills).

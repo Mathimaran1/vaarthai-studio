@@ -83,3 +83,32 @@ describe('apply style to all captions', () => {
     expect(fixed.words!.every((w, i, a) => i === 0 || w.start >= a[i - 1].end - 1e-6)).toBe(true);
   });
 });
+
+describe('word highlight only inside its caption', () => {
+  it('stale word timings (outside the caption) are ignored and spread evenly', async () => {
+    const { timedWords } = await import('../../../shared/captionRenderer.ts');
+    const base = { id: 'a', text: 'one two three', start: 10, end: 13, x: 0.5, y: 0.5, maxWidth: 0.8, preset: {} as never };
+    const stale = timedWords({ ...base, words: [0, 1, 2].map((i) => ({ text: 'w', start: 40 + i, end: 41 + i })) });
+    expect(stale.map((w) => w.start)).toEqual([10, 11, 12]);
+    const good = timedWords({ ...base, words: [0, 1, 2].map((i) => ({ text: 'w', start: 10.2 + i * 0.8, end: 11 + i * 0.8 })) });
+    expect(good[1].start).toBeCloseTo(11, 5);
+  });
+});
+
+describe('replace existing captions', () => {
+  const mk = (id: string, start: number, y = 0.7): Caption => ({ id, text: id, start, end: start + 1, x: 0.5, y, maxWidth: 0.8, script: 'tanglish', style: DEFAULT_STYLE });
+  it("'replace' leaves only the new captions, 'keep' keeps both without overlaps", async () => {
+    const { mergeCaptions, overlappingSimilarIds } = await import('./projectOps');
+    const old = [mk('o1', 0), mk('o2', 2)];
+    const fresh = [mk('n1', 0.5), mk('n2', 2.5)];
+    expect(mergeCaptions(old, fresh, 'replace').map((c) => c.id)).toEqual(['n1', 'n2']);
+    const both = mergeCaptions(old, fresh, 'keep');
+    expect(both).toHaveLength(4);
+    expect(overlappingSimilarIds(both).size).toBe(0);
+  });
+  it('overlap warning only for clips that overlap at a similar position', async () => {
+    const { overlappingSimilarIds } = await import('./projectOps');
+    expect([...overlappingSimilarIds([mk('a', 0), mk('b', 0.5)])].sort()).toEqual(['a', 'b']);
+    expect(overlappingSimilarIds([mk('a', 0, 0.2), mk('b', 0.5, 0.7)]).size).toBe(0);
+  });
+});

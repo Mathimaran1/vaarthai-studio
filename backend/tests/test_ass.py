@@ -160,3 +160,19 @@ def test_glow_adds_a_blurred_layer():
     cap = Caption(id="a", text="Naan work", start=0, end=2, style=CaptionStyle(font="Righteous", size=80, glow=22, glowColor="#3ee0b5"))
     ev = ab.caption_events(cap, 1080, 1920)
     assert any(e.startswith("Dialogue: 1,") and "\\blur" in e and "\\3c&HB5E03E&" in e for e in ev)
+
+
+def test_highlight_pill_only_inside_caption_and_ignores_stale_words():
+    from models import Caption, CaptionStyle, Word
+    from services import ass_builder as ab
+    stale = [Word(text=t, start=40 + i, end=41 + i) for i, t in enumerate(["Naan", "work", "pannitten"])]
+    cap = Caption(id="a", text="Naan work pannitten", start=10, end=13, words=stale,
+                  style=CaptionStyle(font="Poppins", size=80, wordHighlight=True))
+    ev = ab.caption_events(cap, 1080, 1920)
+    pills = [e for e in ev if e.startswith("Dialogue: 1,")]
+    assert pills, "a highlight pill is expected"
+    for e in ev:  # every event (text and pill) lies inside the caption
+        t0, t1 = e.split(",")[1], e.split(",")[2]
+        assert "0:00:10.00" <= t0 and t1 <= "0:00:13.00", e[:60]
+    # spread evenly: three different pill positions over the caption, not one stuck word
+    assert len({e.split("\\pos(")[1].split(",")[0] for e in pills}) == 3

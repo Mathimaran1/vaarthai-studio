@@ -69,7 +69,10 @@ function caseOf(t: string, p: Preset) {
 /** Word list with timings; evenly spread when the caption has none. */
 export function timedWords(c: RenderCaption): RenderWord[] {
   const toks = c.text.split(/\s+/).filter(Boolean);
-  if (c.words && c.words.length === toks.length) return c.words.map((w, i) => ({ ...w, text: toks[i] }));
+  // Word timings outside the caption's own time range are stale (caption re-timed): ignore them, so a highlight pill
+  // can never sit on a word outside its caption or stick on the wrong word.
+  const inRange = (w: RenderWord) => w.start >= c.start - 0.05 && w.start <= c.end + 0.05;
+  if (c.words && c.words.length === toks.length && c.words.every(inRange)) return c.words.map((w, i) => ({ ...w, text: toks[i] }));
   const span = Math.max(0.01, c.end - c.start);
   return toks.map((t, i) => ({ text: t, start: c.start + (span * i) / toks.length, end: c.start + (span * (i + 1)) / toks.length, emphasis: c.words?.[i]?.emphasis }));
 }
