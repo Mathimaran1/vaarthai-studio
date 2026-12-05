@@ -20,6 +20,7 @@ from models import Caption, CaptionStyle
 
 import re
 
+from services.caption_anim import anim_durations, anim_frame, loop_period
 from services.fonts import TAMIL_FALLBACK, TAMIL_RE, has_tamil, libass_ratio, text_width_em, weight
 
 
@@ -142,36 +143,63 @@ def _outline(st: CaptionStyle, em: float) -> float:
     return st.strokeWidth * em / 64
 
 
-def _anim_tags(st: CaptionStyle, first: bool, last: bool, dur_ms: int, offset_ms: int = 0) -> str:
-    """In / out / loop animation override tags for one event.
+def _ms(x: float) -> int:
+    return int(round(x * 1000))
 
-    offset_ms: where this event starts inside the caption (keeps loops in phase
-    across the per-word events).
+
+_SAMPLES = 8  # \t segments per In / Out animation (linear between samples of the shared curve)
+
+
+def _anim_tags(st: CaptionStyle, cap_len: float, s: float, e: float) -> str:
+    """In / out / loop override tags for one event covering [s, e] seconds into the caption.
+
+    Samples services/caption_anim.py (mirror of shared/captionAnim.ts, which
+    drives the preview), so the export animates like the preview.
     """
+    in_k, out_k, loop = st.animation, st.animOut, st.animLoop
+    in_d, out_d = anim_durations(0, cap_len, in_k, out_k, st.animInDur, st.animOutDur)
+    scaled = in_k in ("pop", "bounce") or out_k in ("pop", "slide") or loop == "pulse"
+    rotated = loop == "wiggle"
     tags = ""
-    anim = st.animation
-    if anim == "pop" and first:
-        tags += "\\fscx80\\fscy80\\t(0,120,\\fscx100\\fscy100)"
-    elif anim == "bounce" and first:
-        tags += "\\fscx60\\fscy60\\t(0,140,\\fscx115\\fscy115)\\t(140,260,\\fscx100\\fscy100)"
-    fi = 200 if (anim == "fade" and first) else 0
-    fo = 180 if (st.animOut == "fade" and last) else 0
-    if fi or fo:
-        tags += f"\\fad({min(fi, dur_ms // 2)},{min(fo, dur_ms // 2)})"
-    if last and st.animOut == "pop" and dur_ms > 200:
-        tags += f"\\t({dur_ms - 150},{dur_ms},\\fscx70\\fscy70\\alpha&HFF&)"
-    if last and st.animOut == "slide" and dur_ms > 250:
-        tags += f"\\t({dur_ms - 200},{dur_ms},\\fscy10\\alpha&HFF&)"
-    if st.animLoop in ("pulse", "wiggle"):
-        period = 700 if st.animLoop == "pulse" else 500
-        t = -(offset_ms % period)
-        while t < dur_ms:
-            a, b, c = max(0, t), max(0, t + period // 2), max(0, t + period)
-            if st.animLoop == "pulse":
-                tags += f"\\t({a},{b},\\fscx106\\fscy106)\\t({b},{c},\\fscx100\\fscy100)"
-            else:
-                tags += f"\\t({a},{b},\\frz3)\\t({b},{c},\\frz-3)"
-            t += period
+    if scaled or rotated:
+        pts: set[float] = {e}
+        if in_k in ("pop", "bounce"):
+            pts |= {in_d * k / _SAMPLES for k in range(1, _SAMPLES + 1)}
+        if out_k in ("pop", "slide"):
+            pts |= {cap_len - out_d + out_d * k / _SAMPLES for k in range(1, _SAMPLES + 1)}
+        if loop in ("pulse", "wiggle"):
+            step = loop_period(loop) / 4  # the loop wave is linear between quarter periods
+            u = in_d
+            while u < cap_len - out_d:
+                pts.add(u)
+                u += step
+            pts.add(cap_len - out_d)
+
+        def fmt(t: float) -> str:
+            sx, sy, rot, _ = anim_frame(st, cap_len, t)
+            out = f"\\fscx{sx * 100:.1f}\\fscy{sy * 100:.1f}" if scaled else ""
+            if rotated:
+                out += f"\\frz{-rot:.2f}"  # libass rotates counter-clockwise
+            return out
+
+        prev_t, prev = s, fmt(s)
+        tags += prev
+        for p in sorted(x for x in pts if s < x <= e):
+            cur = fmt(p)
+            if cur != prev:
+                tags += f"\\t({_ms(prev_t - s)},{_ms(p - s)},{cur})"
+            prev_t, prev = p, cur
+
+    if in_k == "fade" or (out_k and out_k != "none"):
+        # Opacity is piecewise linear (rise, hold, fall): exactly what \fade draws.
+        def alpha(t: float) -> int:
+            return round(255 * (1 - anim_frame(st, cap_len, t)[3]))
+        length = e - s
+        t2 = min(max(in_d - s, 0.0), length) if in_k == "fade" else 0.0
+        t3 = min(max(cap_len - out_d - s, t2), length) if out_k and out_k != "none" else length
+        a1, a2, a3 = alpha(s), alpha(s + t2), alpha(e)
+        if a1 or a2 or a3:
+            tags += f"\\fade({a1},{a2},{a3},0,{_ms(t2)},{_ms(t3)},{_ms(length)})"
     return tags
 
 
@@ -186,40 +214,38 @@ def caption_events(cap: Caption, W: int, H: int) -> list[str]:
     positions = _line_positions(cap, len(lines), W, H)
     style_name = f"S{_style_key(st)}"
     emphasis = {i for i, w in enumerate(cap.words or []) if w.emphasis and i < n_tok}
+    cap_len = cap.end - cap.start
 
-    # Per-word timings (clamped to the caption) drive highlight + typewriter.
-    word_times: list[tuple[float, float]] = []
-    if cap.words and len(cap.words) <= n_tok:
-        word_times = [(max(cap.start, w.start), min(cap.end, w.end)) for w in cap.words]
-    elif st.animation == "typewriter" or st.wordHighlight:
-        span = (cap.end - cap.start) * (0.6 if st.animation == "typewriter" else 1.0)
-        step = span / n_tok
-        word_times = [(cap.start + i * step, cap.start + (i + 1) * step) for i in range(n_tok)]
+    # Highlight: real word timings (clamped to the caption), else spread over the caption.
+    hl_starts: list[float] = []
+    if st.wordHighlight:
+        if cap.words and len(cap.words) <= n_tok:
+            hl_starts = [max(cap.start, w.start) for w in cap.words]
+        else:
+            hl_starts = [cap.start + cap_len * i / n_tok for i in range(n_tok)]
+    # Typewriter: word i appears at start + In·i/n (shared/captionAnim.ts revealCount).
+    tw_starts: list[float] = []
+    if st.animation == "typewriter":
+        in_d, _ = anim_durations(0, cap_len, st.animation, st.animOut, st.animInDur, st.animOutDur)
+        tw_starts = [cap.start + in_d * i / n_tok for i in range(n_tok)]
 
-    per_word = (st.wordHighlight or st.animation == "typewriter") and word_times
-    events: list[tuple[float, float, str]] = []
-    if not per_word:
-        events.append((cap.start, cap.end, _render_text(lines, st, fs, emphasis=emphasis)))
-    else:
-        for i, (ws, _we) in enumerate(word_times):
-            s = cap.start if i == 0 else ws
-            e = word_times[i + 1][0] if i + 1 < len(word_times) else cap.end
-            if e - s < 0.01:
-                continue
-            events.append((s, e, _render_text(
-                lines, st, fs,
-                active=i if st.wordHighlight else None,
-                visible_upto=i if st.animation == "typewriter" else None,
-                emphasis=emphasis,
-            )))
-        if not events:
-            events.append((cap.start, cap.end, _render_text(lines, st, fs, emphasis=emphasis)))
+    # One event per change of active word / revealed words.
+    cuts = sorted({cap.start, *(t for t in hl_starts + tw_starts if cap.start < t < cap.end)})
+    events: list[tuple[float, float, Optional[int], list[str]]] = []
+    for i, s in enumerate(cuts):
+        e = cuts[i + 1] if i + 1 < len(cuts) else cap.end
+        if e - s < 0.01:
+            continue
+        active = max((k for k, t in enumerate(hl_starts) if t <= s + 1e-6), default=0) if hl_starts else None
+        visible = max((k for k, t in enumerate(tw_starts) if t <= s + 1e-6), default=0) if tw_starts else None
+        events.append((s, e, active, _render_text(lines, st, fs, active=active, visible_upto=visible, emphasis=emphasis)))
+    if not events:
+        events.append((cap.start, cap.end, None, _render_text(lines, st, fs, emphasis=emphasis)))
 
     out = []
     geo = _geometry(cap, lines, W, H)
-    for j, (s, e, line_texts) in enumerate(events):
-        anim = _anim_tags(st, j == 0, j == len(events) - 1, int((e - s) * 1000), int((s - cap.start) * 1000))
-        active = j if (per_word and st.wordHighlight) else None
+    for s, e, active, line_texts in events:
+        anim = _anim_tags(st, cap_len, s - cap.start, e - cap.start)
         # Layer 0: caption box, layer 1: highlight pill, layer 2: text — shapes never cover text.
         for layer, shape in _shapes(cap, geo, active, fs):
             out.append(f"Dialogue: {layer},{ass_time(s)},{ass_time(e)},{style_name},,0,0,0,,{{{shape[0]}{anim}}}{shape[1]}")
@@ -309,12 +335,16 @@ def _shapes(cap: Caption, geo: dict, active: Optional[int], fs: float) -> list[t
 
 def _style_key(st: CaptionStyle) -> str:
     raw = f"{st.font}|{st.size}|{st.color}|{st.stroke}|{st.strokeWidth}|{st.bg}|{st.bold}|{st.italic}"
+    if st.shadow:
+        raw += f"|sh{st.shadow}"
     return hashlib.md5(raw.encode()).hexdigest()[:10]
 
 
 def _style_line(st: CaptionStyle, W: int, H: int) -> str:
     fs = font_px(st, W, H)
     bord = _outline(st, fs)
+    # Drop shadow: same units as the stroke (preview: 50% black text-shadow offset by this many px).
+    shad = 0.0 if st.bg else st.shadow * fs / 64
     if st.bg:
         # The box is drawn as one rounded shape behind the whole caption (see _shapes), like the preview.
         # (libass's BorderStyle 3 draws one box per line: boxes overlap and cover the line above.)
@@ -323,7 +353,7 @@ def _style_line(st: CaptionStyle, W: int, H: int) -> str:
         border_style, outline_col, back = 1, ass_color(st.stroke, "&H00000000"), "&H80000000"
     return (f"Style: S{_style_key(st)},{st.font},{ass_fontsize(st, W, H):.1f},{ass_color(st.color)},{ass_color(st.color)},"
             f"{outline_col},{back},{-1 if weight(st.font) >= 600 else 0},{-1 if st.italic else 0},0,0,100,100,0,0,"
-            f"{border_style},{bord:.1f},0,5,10,10,10,1")
+            f"{border_style},{bord:.1f},{shad:.1f},5,10,10,10,1")
 
 
 def build_ass(captions: list[Caption], W: int, H: int) -> str:

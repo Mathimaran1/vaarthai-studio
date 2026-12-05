@@ -40,28 +40,7 @@
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 
-/* Caption animations (preview). Export uses matching ASS tags. */
-@keyframes cap-pop { from { transform: scale(0.8); } to { transform: scale(1); } }
-@keyframes cap-bounce { 0% { transform: scale(0.6); } 55% { transform: scale(1.15); } 100% { transform: scale(1); } }
-@keyframes cap-fade { from { opacity: 0; } to { opacity: 1; } }
-.anim-pop { animation: cap-pop 120ms ease-out; }
-.anim-bounce { animation: cap-bounce 260ms ease-out; }
-.anim-fade { animation: cap-fade 200ms ease-out; }
-@keyframes cap-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-@keyframes cap-wiggle { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
-.anim-loop-pulse { animation: cap-pulse 700ms ease-in-out infinite; }
-.anim-loop-wiggle { animation: cap-wiggle 500ms ease-in-out infinite; }
-/* Hover previews for animation thumbnails in the properties panel */
-.preview-in-pop:hover > span, .preview-in-pop:focus-visible > span { animation: cap-pop 400ms ease-out infinite alternate; }
-.preview-in-bounce:hover > span, .preview-in-bounce:focus-visible > span { animation: cap-bounce 600ms ease-out infinite; }
-.preview-in-fade:hover > span, .preview-in-fade:focus-visible > span, .preview-out-fade:hover > span { animation: cap-fade 600ms ease-out infinite alternate; }
-.preview-in-typewriter:hover > span { animation: cap-fade 300ms steps(3) infinite alternate; }
-@keyframes cap-out-pop { from { transform: scale(1); opacity: 1; } to { transform: scale(.7); opacity: 0; } }
-@keyframes cap-out-slide { from { transform: scaleY(1); opacity: 1; } to { transform: scaleY(.1); opacity: 0; } }
-.preview-out-pop:hover > span { animation: cap-out-pop 500ms ease-in infinite; }
-.preview-out-slide:hover > span { animation: cap-out-slide 500ms ease-in infinite; }
-.preview-loop-pulse > span { animation: cap-pulse 700ms ease-in-out infinite; }
-.preview-loop-wiggle > span { animation: cap-wiggle 500ms ease-in-out infinite; }
+/* Caption animations are time-driven from shared/captionAnim.ts (preview) and backend/services/caption_anim.py (export). */
 
 /* Draggable dividers between editor areas */
 .resize-handle-v { width: 5px; background: #0e0e11; border-left: 1px solid #26262c; transition: background .15s; }

@@ -35,8 +35,9 @@ def test_word_highlight_creates_events():
     # The pill moves to the active word
     xs = [float(p.split("\\pos(")[1].split(",")[0]) for p in pills]
     assert len(set(xs)) >= 3
-    # Pop-in only on the first word event (both of its lines), not on later events
-    assert "\\t(0,120" in texts[0] and "\\t(0,120" in texts[1] and "\\t(0,120" not in texts[2]
+    # Pop-in (0.3 s) only animates the first word event (both of its lines), not later events
+    assert "\\fscx50.0\\fscy50.0\\t(0," in texts[0] and "\\fscx50.0" in texts[1]
+    assert "\\fscx100.0" in texts[2] and "\\t(" not in texts[2]
 
 
 def test_box_style_and_left_align():
@@ -61,10 +62,45 @@ def test_out_and_loop_animations_and_keyword_colour():
     words = [Word(text="Naan", start=1, end=1.5, emphasis=True), Word(text="work", start=1.5, end=2)]
     ass = build_ass([cap(text="Naan work", words=words, style=st)], 1080, 1920)
     d = next(l for l in ass.splitlines() if l.startswith("Dialogue"))
-    assert "\\fad(0,180)" in d and "\\fscx106" in d
+    assert "\\fade(0,0,255,0,0,1700,2000)" in d and "\\fscx106" in d  # 0.3 s fade out at the end
     assert "\\c&H000000FF}Naan" in d  # keyword colour (red) on "Naan"
     style_line = next(l for l in ass.splitlines() if l.startswith("Style: S"))
     assert ",-1,-1,0,0,100,100," in style_line  # Poppins file is ExtraBold (no faux bold), italic on
+
+
+def test_anim_progress_start_mid_end():
+    from services.caption_anim import anim_durations, anim_progress
+    in_d, out_d = anim_durations(1, 3, "pop", "fade", 0.3, 0.3)
+    assert anim_progress(1.0, 1, 3, in_d, out_d) == (0.0, 0.0)  # t=0: In just starting
+    assert anim_progress(2.0, 1, 3, in_d, out_d) == (1.0, 0.0)  # mid: fully in, not out
+    assert anim_progress(3.0, 1, 3, in_d, out_d) == (1.0, 1.0)  # end: fully out
+
+
+def test_short_caption_in_plus_out_never_longer_than_caption():
+    from services.caption_anim import anim_durations
+    i, o = anim_durations(0, 0.4, "pop", "fade", 0.3, 0.3)
+    assert abs(i + o - 0.4) < 1e-9 and abs(i - o) < 1e-9
+
+
+def test_typewriter_reveals_over_in_duration_and_fade_in():
+    st = CaptionStyle(wordHighlight=False, animation="typewriter", animInDur=0.6)
+    ass = build_ass([cap(text="a b c", style=st)], 1080, 1920)
+    texts = [l for l in ass.splitlines() if l.startswith("Dialogue: 2,")]
+    assert len(texts) == 3 and texts[1].startswith("Dialogue: 2,0:00:01.20")  # word 2 at 1 + 0.6·1/3
+    fade = build_ass([cap(style=CaptionStyle(wordHighlight=False, animation="fade", animInDur=0.5))], 1080, 1920)
+    assert "\\fade(255,0,0,0,500,2000,2000)" in fade
+
+
+def test_alignment_moves_wrapped_lines():
+    long = "one two three four five six seven eight nine ten eleven twelve"
+    xs = {}
+    for a in ("left", "center", "right"):
+        st = CaptionStyle(wordHighlight=False, animation="none", align=a)
+        ass = build_ass([cap(text=long, maxWidth=0.5, style=st)], 1080, 1920)
+        lines = [l for l in ass.splitlines() if l.startswith("Dialogue: 2,")]
+        assert len(lines) >= 2  # wrapped
+        xs[a] = lines[0].split("\\an")[1][:1], float(lines[0].split("\\pos(")[1].split(",")[0])
+    assert xs["left"] == ("4", 270.0) and xs["center"] == ("5", 540.0) and xs["right"] == ("6", 810.0)
 
 
 def test_fontsize_matches_css_em():

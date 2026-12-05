@@ -33,6 +33,11 @@ export type CaptionStyle = {
   keywordColor?: string; // defaults to highlightColor
   animOut?: AnimOut;
   animLoop?: AnimLoop;
+  /** In / Out animation length in seconds (0.1–1.0, default 0.3). */
+  animInDur?: number;
+  animOutDur?: number;
+  /** Drop shadow depth, same units as strokeWidth (0 = none). */
+  shadow?: number;
   /** Premium canvas preset (shared/premiumPresets.ts). When set, the canvas renderer draws this caption. */
   premium?: Preset;
 };

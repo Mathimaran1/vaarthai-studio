@@ -6,6 +6,44 @@ import { defaultY } from './presets';
 
 export const uid = (prefix = 'x') => prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
 
+/** Style fields per Text-tab section ("Apply to all" copies only these). */
+export const STYLE_SECTIONS = {
+  font: ['font', 'bold', 'italic'],
+  size: ['size'],
+  colour: ['color'],
+  alignment: ['align'],
+  stroke: ['stroke', 'strokeWidth'],
+  shadow: ['shadow'],
+  background: ['bg'],
+  spacing: ['lineSpacing'],
+  // Whole Text tab: every look field (premium preset + preset name included).
+  text: ['font', 'bold', 'italic', 'size', 'color', 'align', 'stroke', 'strokeWidth', 'shadow', 'bg', 'lineSpacing', 'preset', 'premium'],
+  animation: ['animation', 'animOut', 'animLoop', 'animInDur', 'animOutDur'],
+  highlight: ['wordHighlight', 'highlightColor', 'keywordColor'],
+} satisfies Record<string, (keyof CaptionStyle)[]>;
+
+/** Copy the given style fields from one caption to every caption. Text, timing,
+ * position and width are never touched. One `update` call = one undo step. */
+export function applyStyleToAll(p: Project, sourceId: string, keys: readonly (keyof CaptionStyle)[]): Project {
+  const src = p.captions.find((c) => c.id === sourceId);
+  if (!src) return p;
+  const detach = !keys.includes('preset'); // a partial copy no longer matches the preset name
+  return {
+    ...p,
+    captions: p.captions.map((c) => {
+      if (c.id === sourceId) return c;
+      const style: CaptionStyle = { ...c.style };
+      for (const k of keys) {
+        const v = src.style[k];
+        if (v === undefined) delete style[k];
+        else (style as Record<string, unknown>)[k] = typeof v === 'object' ? structuredClone(v) : v;
+      }
+      if (detach && keys.some((k) => (STYLE_SECTIONS.text as readonly string[]).includes(k))) style.preset = undefined;
+      return { ...c, style };
+    }),
+  };
+}
+
 /** Timeline duration of a clip (source span ÷ speed). */
 export const clipDur = (c: Clip) => Math.max(0, (c.out - c.in) / (c.speed || 1));
 

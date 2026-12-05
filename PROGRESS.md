@@ -25,3 +25,9 @@
 - Root cause: the Media panel "+" added to Main (overlay was a second icon), and drag used HTML5 drag-and-drop (unreliable in Brave) onto a thin dashed strip.
 - Fix: `+`/double-click = overlay on a new track (image 5 s, video full); pointer-event drag (`lib/mediaDrag.ts`) with ghost + whole-area highlight above Main; "Add media" menu has "Add as overlay"; Fit/Fill/Original buttons.
 - Tests: `addOverlay.test.ts`, `test_image_overlay_export_pixel`. Not a git repo, so no commit was made.
+
+## Round 15: caption apply-to-all, resize handles, animations (done)
+- Animation cause: the preview used CSS keyframes that fire once when the caption mounts (wall clock, 120–260 ms, ignores the playhead; typewriter off while selected), so scrubbing showed nothing and the Out grid was cut off (tab panel lacked `min-h-0`). Now time-driven by `shared/captionAnim.ts`, mirrored in `backend/services/caption_anim.py` → ASS `\t`/`\fade`; In/Out durations 0.1–1 s (default 0.3), clamped to the caption length.
+- Text tab: per-section "Apply to all" + sticky "Apply to all captions" footer (also Animation tab); one undo step, toast with Undo (`applyStyleToAll` in projectOps). New Shadow slider (preview text-shadow = ASS Shadow). Alignment was already correct in preview and export (test added).
+- Handles: 4 corners scale font 16–300 anchored to the opposite corner, 2 sides set wrap width; 16 px hit areas; one undo step per drag.
+- Choices: premium captions keep their own entrance (Animation tab still points to the Text tab); typewriter now reveals words over the In duration instead of 60% of the caption.

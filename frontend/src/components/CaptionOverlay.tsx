@@ -12,8 +12,11 @@ import { activeCaptions, setCaptionText } from '../lib/projectOps';
 import type { Caption } from '../types';
 import { cssFontFamily, fontWeight } from '../lib/fonts';
 import { premiumBounds } from '../lib/premium';
+import { captionAnimFrame, revealCount } from '../../../shared/captionAnim.ts';
 
 const SNAP = 0.02;
+const MIN_SIZE = 16;
+const MAX_SIZE = 300;
 
 /** Outline via layered text-shadows (works everywhere, matches ASS outline). */
 export function outlineShadow(width: number, color: string): string {
@@ -31,6 +34,9 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
   const st = c.style;
   const fs = st.size * scale;
   const bord = (st.strokeWidth * fs) / 64;
+  // Drop shadow: same units as the stroke; matches the ASS Shadow depth (50% black).
+  const shad = ((st.shadow ?? 0) * fs) / 64;
+  const shadows = [outlineShadow(bord, st.stroke), shad > 0 ? `${shad.toFixed(2)}px ${shad.toFixed(2)}px 0 rgba(0,0,0,0.5)` : 'none'].filter((s) => s !== 'none');
   return {
     // The file's own weight: no synthetic bold, so preview == export.
     fontFamily: cssFontFamily(st.font),
@@ -41,7 +47,7 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
     lineHeight: st.lineSpacing,
     color: st.color,
     textAlign: st.align,
-    textShadow: st.bg ? 'none' : outlineShadow(bord, st.stroke),
+    textShadow: st.bg || !shadows.length ? 'none' : shadows.join(','),
     background: st.bg || undefined,
     padding: st.bg ? `${fs * 0.12}px ${fs * 0.3}px` : undefined,
     whiteSpace: 'pre-wrap',
@@ -49,16 +55,6 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
   };
 }
 
-/** Out-animation preview: opacity / transform near the end of the caption. */
-function outStyle(c: Caption, t: number): CSSProperties {
-  const left = c.end - t;
-  const kind = c.style.animOut;
-  if (!kind || kind === 'none' || left > 0.2) return {};
-  const k = Math.max(0, Math.min(1, left / 0.2));
-  if (kind === 'fade') return { opacity: k };
-  if (kind === 'pop') return { opacity: k, transform: `scale(${0.7 + 0.3 * k})` };
-  return { opacity: k, transform: `scaleY(${0.1 + 0.9 * k})` };
-}
 
 export default function CaptionOverlay({ frameW, frameH, scale }: { frameW: number; frameH: number; scale: number }) {
   const captions = useProjectStore((s) => s.project?.captions ?? []);
@@ -78,7 +74,9 @@ export default function CaptionOverlay({ frameW, frameH, scale }: { frameW: numb
   );
 }
 
-type DragMode = 'move' | 'left' | 'right' | 'corner';
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+type DragMode = 'move' | 'left' | 'right' | Corner;
+const isCorner = (m: DragMode): m is Corner => m.length === 2;
 
 function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   c: Caption; t: number; frameW: number; frameH: number; scale: number; selected: boolean; editing: boolean;
@@ -87,12 +85,13 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   const edSet = useEditor((s) => s.set);
   const select = useEditor((s) => s.select);
   const snapOn = useEditor((s) => s.snap);
-  const playing = useEditor((s) => s.playing);
   const locked = useProjectStore((s) => !!s.project?.tracks?.captions?.locked);
   const boxRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{
-    mode: DragMode; px: number; py: number; x: number; y: number; size: number; moved: boolean;
-    rect: { l: number; t: number; r: number; b: number }; cx: number; cy: number; d0: number;
+    mode: DragMode; px: number; py: number; x: number; y: number; size: number; mw: number; moved: boolean;
+    rect: { l: number; t: number; r: number; b: number }; frameLeft: number;
+    // Corner drags: dragged-corner direction, anchor (opposite corner, client px), start box size.
+    dirx: number; diry: number; ax: number; ay: number; w0: number; h0: number;
   } | null>(null);
 
   const onPointerDown = (mode: DragMode) => (e: React.PointerEvent) => {
@@ -104,14 +103,26 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     const frame = boxRef.current!.parentElement!.getBoundingClientRect();
     const r = boxRef.current!.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
+    const dirx = mode === 'ne' || mode === 'se' ? 1 : -1;
+    const diry = mode === 'sw' || mode === 'se' ? 1 : -1;
     drag.current = {
-      mode, px: e.clientX, py: e.clientY, x: c.x, y: c.y, size: c.style.premium ? c.style.premium.sizePctOfWidth : c.style.size, moved: false,
-      rect: { l: r.left - frame.left, t: r.top - frame.top, r: r.right - frame.left, b: r.bottom - frame.top },
-      cx, cy, d0: Math.max(4, Math.hypot(e.clientX - cx, e.clientY - cy)),
+      mode, px: e.clientX, py: e.clientY, x: c.x, y: c.y, size: c.style.premium ? c.style.premium.sizePctOfWidth : c.style.size, mw: c.maxWidth, moved: false,
+      rect: { l: r.left - frame.left, t: r.top - frame.top, r: r.right - frame.left, b: r.bottom - frame.top }, frameLeft: frame.left,
+      dirx, diry, ax: dirx > 0 ? r.left : r.right, ay: diry > 0 ? r.top : r.bottom, w0: Math.max(1, r.width), h0: Math.max(1, r.height),
     };
   };
+
+  // Corner resize: after each size change, shift the caption so the opposite corner stays put
+  // (measured from the real layout, so it also holds when the text re-wraps).
+  useLayoutEffect(() => {
+    const d = drag.current;
+    if (!d || !d.moved || !isCorner(d.mode) || !boxRef.current) return;
+    const r = boxRef.current.getBoundingClientRect();
+    const dx = d.ax - (d.dirx > 0 ? r.left : r.right);
+    const dy = d.ay - (d.diry > 0 ? r.top : r.bottom);
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    updateCaption(c.id, (x) => ({ ...x, x: +(x.x + dx / frameW).toFixed(4), y: +(x.y + dy / frameH).toFixed(4) }));
+  });
 
   const onPointerMove = (e: React.PointerEvent) => {
     const d = drag.current;
@@ -136,20 +147,35 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
       if (gh) y = 0.5;
       edSet({ guides: { v: gv, h: gh } });
       updateCaption(c.id, { x: +x.toFixed(4), y: +y.toFixed(4) });
-    } else if (d.mode === 'corner') {
-      const k = Math.hypot(e.clientX - d.cx, e.clientY - d.cy) / d.d0;
+    } else if (isCorner(d.mode)) {
+      // Scale = pointer offset from the anchor projected on the box diagonal (proportional, anchored).
+      const vx = (e.clientX - d.ax) * d.dirx;
+      const vy = (e.clientY - d.ay) * d.diry;
+      const k = Math.max(0.05, (vx * d.w0 + vy * d.h0) / (d.w0 * d.w0 + d.h0 * d.h0));
       if (c.style.premium) {
         // Premium presets size as % of frame width.
         const pct = +Math.min(30, Math.max(2, d.size * k)).toFixed(2);
         updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, premium: { ...x.style.premium!, sizePctOfWidth: pct } } }));
       } else {
-        const size = Math.round(Math.min(300, Math.max(12, d.size * k)));
+        const size = Math.round(Math.min(MAX_SIZE, Math.max(MIN_SIZE, d.size * k)));
         updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, size } }));
       }
     } else {
-      const half = Math.abs(e.clientX - d.cx);
-      const mw = Math.min(1, Math.max(0.12, (2 * half) / frameW));
-      updateCaption(c.id, { maxWidth: +mw.toFixed(4) });
+      // Side handles: change the wrap width only (font size unchanged).
+      const fx = e.clientX - d.frameLeft;
+      const align = c.style.premium ? 'center' : c.style.align;
+      if (align === 'center') {
+        const mw = Math.min(1, Math.max(0.12, (2 * Math.abs(fx - d.x * frameW)) / frameW));
+        updateCaption(c.id, { maxWidth: +mw.toFixed(4) });
+      } else {
+        // Left / right aligned: the opposite edge of the wrap box stays put.
+        let l = (d.x - d.mw / 2) * frameW;
+        let r = (d.x + d.mw / 2) * frameW;
+        const min = 0.12 * frameW;
+        if (d.mode === 'left') l = Math.max(Math.min(fx, r - min), r - frameW);
+        else r = Math.min(Math.max(fx, l + min), l + frameW);
+        updateCaption(c.id, { maxWidth: +((r - l) / frameW).toFixed(4), x: +((l + r) / 2 / frameW).toFixed(4) });
+      }
     }
   };
 
@@ -166,13 +192,15 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   let activeIdx = -1;
   if (words) {
     for (let i = 0; i < words.length; i++) if (words[i].start <= t) activeIdx = i;
-  } else if (c.style.wordHighlight || c.style.animation === 'typewriter') {
-    const span = (c.end - c.start) * (c.style.animation === 'typewriter' ? 0.6 : 1);
-    activeIdx = Math.min(tokenCount - 1, Math.floor(((t - c.start) / Math.max(0.01, span)) * tokenCount));
+  } else if (c.style.wordHighlight) {
+    activeIdx = Math.min(tokenCount - 1, Math.floor(((t - c.start) / Math.max(0.01, c.end - c.start)) * tokenCount));
   }
   const st = c.style;
   const showHighlight = st.wordHighlight && !editing;
-  const typewriter = st.animation === 'typewriter' && !editing && !selected;
+  // In / Out / Loop from the playhead (shared/captionAnim.ts; the export mirrors it), so it
+  // plays while playing and while scrubbing.
+  const anim = editing ? null : captionAnimFrame(st, t, c.start, c.end);
+  const shown = anim && st.animation === 'typewriter' ? revealCount(tokenCount, anim.pin) : tokenCount;
   const kwColor = st.keywordColor || st.highlightColor;
 
   const textStyle = captionTextStyle(c, scale);
@@ -189,7 +217,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
           const s: CSSProperties = isActive
             ? { background: st.highlightColor, color: '#0e0e11', textShadow: 'none', borderRadius: '0.16em', padding: '0 0.15em', margin: '0 -0.15em', boxDecorationBreak: 'clone' }
             : emph ? { color: kwColor } : {};
-          if (typewriter && idx > activeIdx) s.visibility = 'hidden';
+          if (idx >= shown) s.visibility = 'hidden';
           return <span key={ti} style={s}>{tok}</span>;
         })}
         {li < lines.length - 1 ? '\n' : null}
@@ -197,9 +225,10 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     );
   });
 
-  const inCls = !editing && st.animation !== 'none' && st.animation !== 'typewriter' ? `anim-${st.animation}` : '';
-  // Loop animations (pulse / wiggle) only move during playback; paused captions stay still.
-  const loopCls = playing && !editing && st.animLoop && st.animLoop !== 'none' ? `anim-loop-${st.animLoop}` : '';
+  const animStyle: CSSProperties = anim ? {
+    opacity: anim.opacity,
+    transform: anim.scaleX !== 1 || anim.scaleY !== 1 || anim.rotate ? `scale(${anim.scaleX}, ${anim.scaleY}) rotate(${anim.rotate}deg)` : undefined,
+  } : {};
   const style: CSSProperties = {
     position: 'absolute',
     left: `${c.x * 100}%`,
@@ -224,10 +253,17 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     style.transform = 'translate(-100%, -50%)';
   }
 
-  const handle = (mode: DragMode, cls: string, cursor: string) => (
-    <span aria-hidden="true" onPointerDown={onPointerDown(mode)} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-      className={`absolute bg-white border border-mint ${cls}`} style={{ cursor, touchAction: 'none' }} />
-  );
+  // Handles: a 16 px (sides 14×24) invisible hit area centred on the selection outline
+  // (5 px outside the box), with a small visible knob inside. Same px at every zoom level.
+  const handle = (mode: DragMode, pos: CSSProperties, cursor: string) => {
+    const side = mode === 'left' || mode === 'right';
+    return (
+      <span aria-hidden="true" data-handle={mode} onPointerDown={onPointerDown(mode)} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        className="absolute flex items-center justify-center" style={{ ...pos, width: side ? 14 : 16, height: side ? 24 : 16, cursor, touchAction: 'none' }}>
+        <span className={`pointer-events-none bg-white border border-mint ${side ? 'w-1.5 h-4 rounded-sm' : 'w-2.5 h-2.5 rounded-full'}`} />
+      </span>
+    );
+  };
 
   return (
     <div ref={boxRef} style={style} role="button" tabIndex={0} aria-label={`Caption: ${c.text.replace(/\n/g, ' ')}`}
@@ -240,8 +276,8 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
           edSet({ editingId: null });
         }} />
       ) : pb ? null : (
-        <div className={loopCls} style={outStyle(c, t)}>
-          <div key={`${c.id}-${c.start}`} className={inCls} style={textStyle}>{content}</div>
+        <div style={animStyle}>
+          <div style={textStyle}>{content}</div>
         </div>
       )}
       {selected && !editing && (
@@ -249,12 +285,12 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
           <span aria-hidden="true" className="absolute -inset-[5px] border border-mint pointer-events-none" />
           {!locked && (
             <>
-              {handle('corner', '-left-[9px] -top-[9px] w-2 h-2 rounded-full', 'nwse-resize')}
-              {handle('corner', '-right-[9px] -top-[9px] w-2 h-2 rounded-full', 'nesw-resize')}
-              {handle('corner', '-left-[9px] -bottom-[9px] w-2 h-2 rounded-full', 'nesw-resize')}
-              {handle('corner', '-right-[9px] -bottom-[9px] w-2 h-2 rounded-full', 'nwse-resize')}
-              {handle('left', '-left-[8px] top-1/2 -mt-2 w-1.5 h-4 rounded-sm', 'ew-resize')}
-              {handle('right', '-right-[8px] top-1/2 -mt-2 w-1.5 h-4 rounded-sm', 'ew-resize')}
+              {handle('nw', { left: -13, top: -13 }, 'nwse-resize')}
+              {handle('ne', { right: -13, top: -13 }, 'nesw-resize')}
+              {handle('sw', { left: -13, bottom: -13 }, 'nesw-resize')}
+              {handle('se', { right: -13, bottom: -13 }, 'nwse-resize')}
+              {handle('left', { left: -12, top: '50%', marginTop: -12 }, 'ew-resize')}
+              {handle('right', { right: -12, top: '50%', marginTop: -12 }, 'ew-resize')}
             </>
           )}
         </>

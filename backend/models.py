@@ -32,6 +32,9 @@ class CaptionStyle(BaseModel):
     keywordColor: Optional[str] = None
     animOut: Literal["none", "fade", "pop", "slide"] = "none"
     animLoop: Literal["none", "pulse", "wiggle"] = "none"
+    animInDur: float = 0.3  # seconds, In animation length (0.1–1.0)
+    animOutDur: float = 0.3  # seconds, Out animation length (0.1–1.0)
+    shadow: float = 0  # drop shadow depth, same units as strokeWidth
     # Premium canvas preset (shared/premiumPresets.ts format). When set, the
     # caption is drawn by the canvas renderer instead of libass.
     premium: Optional[dict] = None

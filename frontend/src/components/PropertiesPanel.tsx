@@ -3,16 +3,17 @@
 // - caption selected: tabs Text | Animation | Highlight
 // - clip selected: clip info, photo duration / music volume
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useEditor, type PropsTab } from '../store/editorStore';
-import { beginGesture, endGesture, useProjectStore } from '../store/projectStore';
+import { beginGesture, endGesture, undo, useProjectStore } from '../store/projectStore';
+import { DEFAULT_ANIM_DUR, captionAnimFrame, revealCount, type AnimStyle } from '../../../shared/captionAnim.ts';
 import { allPresets, useSettings } from '../store/settingsStore';
 import { deleteSelection } from '../lib/editorActions';
 import { HIGHLIGHT_SWATCHES, TEXT_SWATCHES, applyPreset } from '../lib/presets';
 import FontPicker from './FontPicker';
 import { LayerProps, MainClipExtras, TransitionProps } from './LayerProps';
 import PremiumEditor from './PremiumEditor';
-import { clipDur, setCaptionText } from '../lib/projectOps';
+import { STYLE_SECTIONS, applyStyleToAll, clipDur, setCaptionText } from '../lib/projectOps';
 import { formatTenths } from '../lib/time';
 import type { AnimLoop, AnimOut, Animation, Caption, CaptionStyle } from '../types';
 import { Icons, Segmented, swatchStyle } from './ui';
@@ -22,6 +23,19 @@ export const EMOJIS = ['🔥', '😂', '😍', '🙏', '👍', '👏', '💯', '
 const fieldCls = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span className="text-muted w-[84px] shrink-0">{label}</span><div className="min-w-[150px] flex-1">{children}</div></div>
+);
+/** Caption style section: header (label + small "Apply to all" on the right), control below. */
+const Section = ({ label, onApplyAll, children }: { label: string; onApplyAll?: () => void; children: ReactNode }) => (
+  <div className="flex flex-col gap-1 text-xs">
+    <div className="flex items-center justify-between min-h-[20px]">
+      <span className="text-muted">{label}</span>
+      {onApplyAll && (
+        <button type="button" onClick={onApplyAll} aria-label={`Apply ${label.toLowerCase()} to all captions`}
+          className="text-[11px] text-faint hover:text-mint px-1 rounded">Apply to all</button>
+      )}
+    </div>
+    {children}
+  </div>
 );
 
 export default function PropertiesPanel() {
@@ -94,7 +108,8 @@ function CaptionProps({ cap }: { cap: Caption }) {
           </button>
         ))}
       </div>
-      <div role="tabpanel" key={tab} className="flex-1 overflow-y-auto p-3 flex flex-col gap-3 [&>*]:shrink-0">
+      {/* min-h-0: lets the panel scroll inside the flex column (nothing cut off at the bottom). */}
+      <div role="tabpanel" key={tab} className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3 [&>*]:shrink-0">
         <div className="flex items-baseline justify-between text-xs text-faint tabular-nums"><span>Caption</span><span>{formatTenths(cap.start)} → {formatTenths(cap.end)}</span></div>
         {tab === 'text' && <TextTab cap={cap} />}
         {tab !== 'text' && cap.style.premium ? (
@@ -106,7 +121,31 @@ function CaptionProps({ cap }: { cap: Caption }) {
           </>
         )}
       </div>
+      {(tab === 'text' || (tab === 'animation' && !cap.style.premium)) && <ApplyAllFooter cap={cap} section={tab === 'text' ? 'text' : 'animation'} />}
     </>
+  );
+}
+
+/** Copy a style section from this caption to all captions: one undo step + toast with Undo. */
+function useApplyAll(cap: Caption) {
+  const update = useProjectStore((s) => s.update);
+  const toast = useEditor((s) => s.toast);
+  return (section: keyof typeof STYLE_SECTIONS) => {
+    const n = useProjectStore.getState().project?.captions.length ?? 0;
+    update((p) => applyStyleToAll(p, cap.id, STYLE_SECTIONS[section]));
+    toast({ kind: 'success', text: `Applied to ${n} caption${n === 1 ? '' : 's'}`, action: { label: 'Undo', run: () => undo() } });
+  };
+}
+
+function ApplyAllFooter({ cap, section }: { cap: Caption; section: 'text' | 'animation' }) {
+  const applyAll = useApplyAll(cap);
+  return (
+    <div className="shrink-0 border-t border-line p-3 bg-panel">
+      <button type="button" className="btn-soft h-8 w-full text-xs" onClick={() => applyAll(section)}
+        title={section === 'text' ? 'Copy font, size, colour, stroke, shadow, background, alignment and spacing (not text, timing or position)' : 'Copy In / Out / Loop animations and durations'}>
+        Apply to all captions
+      </button>
+    </div>
   );
 }
 
@@ -118,8 +157,8 @@ function useSetStyle(cap: Caption) {
 
 function TextTab({ cap }: { cap: Caption }) {
   const updateCaption = useProjectStore((s) => s.updateCaption);
-  const update = useProjectStore((s) => s.update);
   const toast = useEditor((s) => s.toast);
+  const applyAll = useApplyAll(cap);
   const { userPresets, savePreset } = useSettings();
   const presets = allPresets(userPresets);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -147,51 +186,55 @@ function TextTab({ cap }: { cap: Caption }) {
 
       {cap.style.premium ? <PremiumEditor cap={cap} /> : (
         <>
-      <Row label="Font">
+      <Section label="Font" onApplyAll={() => applyAll('font')}>
         <FontPicker value={st.font} onChange={(font) => setStyle({ font })} />
-      </Row>
-      <Row label="Size">
-        <div className="flex items-center gap-2">
-          <input type="range" min={16} max={200} value={st.size} onChange={(e) => setStyle({ size: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Font size" />
-          <input type="number" min={8} max={300} value={st.size} onChange={(e) => setStyle({ size: Math.max(8, Number(e.target.value) || 0) })} className={`${fieldCls} !w-14`} aria-label="Font size value" />
-        </div>
-      </Row>
-      <Row label="Pattern">
         <div className="flex gap-1 items-center">
           <button type="button" aria-label="Italic" aria-pressed={!!st.italic} onClick={() => setStyle({ italic: !st.italic })}
             className={`w-8 h-8 rounded-md flex items-center justify-center ${st.italic ? 'text-mint bg-sel' : 'text-muted bg-field hover:bg-hover'}`}><Icons.Italic size={14} /></button>
           <span className="text-faint text-[11px] ml-1">Weight comes with the font</span>
         </div>
-      </Row>
-      <Row label="Colour"><Swatches list={TEXT_SWATCHES} value={st.color} onPick={(hex) => setStyle({ color: hex })} label="text colour" /></Row>
-      <Row label="Stroke">
+      </Section>
+      <Section label="Size" onApplyAll={() => applyAll('size')}>
         <div className="flex items-center gap-2">
-          <ColorDot value={st.stroke} onPick={(hex) => setStyle({ stroke: hex })} label="Stroke colour" />
-          <input type="range" min={0} max={12} step={1} value={st.strokeWidth} onChange={(e) => setStyle({ strokeWidth: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Stroke width" />
-          <span className="w-5 text-right tabular-nums text-muted">{st.strokeWidth}</span>
+          <input type="range" min={16} max={300} value={st.size} onChange={(e) => setStyle({ size: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Font size" />
+          <input type="number" min={16} max={300} value={st.size} onChange={(e) => setStyle({ size: Math.min(300, Math.max(16, Number(e.target.value) || 0)) })} className={`${fieldCls} !w-14`} aria-label="Font size value" />
         </div>
-      </Row>
-      <Row label="Background">
-        <div className="flex items-center gap-2">
-          <button type="button" aria-pressed={!st.bg} onClick={() => setStyle({ bg: undefined })} className={`h-7 px-2 rounded-md text-xs ${!st.bg ? 'text-mint bg-sel' : 'text-muted bg-field hover:bg-hover'}`}>None</button>
-          <ColorDot value={st.bg ? st.bg.slice(0, 7) : '#000000'} onPick={(hex) => setStyle({ bg: hex + 'b3' })} label="Background colour" />
-          {st.bg && <span className="text-faint">70% opacity</span>}
-        </div>
-      </Row>
-      <Row label="Align">
-        <Segmented label="Align" size="sm" value={st.align} className="!p-[3px]"
+      </Section>
+      <Section label="Colour" onApplyAll={() => applyAll('colour')}><Swatches list={TEXT_SWATCHES} value={st.color} onPick={(hex) => setStyle({ color: hex })} label="text colour" /></Section>
+      <Section label="Alignment" onApplyAll={() => applyAll('alignment')}>
+        <Segmented label="Align" size="sm" value={st.align} className="!p-[3px] self-start"
           options={[
             { value: 'left', label: <Icons.AlignL size={14} />, aria: 'Left' },
             { value: 'center', label: <Icons.AlignC size={14} />, aria: 'Centre' },
             { value: 'right', label: <Icons.AlignR size={14} />, aria: 'Right' },
           ]} onChange={(align) => setStyle({ align })} />
-      </Row>
-      <Row label="Spacing">
+      </Section>
+      <Section label="Stroke" onApplyAll={() => applyAll('stroke')}>
+        <div className="flex items-center gap-2">
+          <ColorDot value={st.stroke} onPick={(hex) => setStyle({ stroke: hex })} label="Stroke colour" />
+          <input type="range" min={0} max={12} step={1} value={st.strokeWidth} onChange={(e) => setStyle({ strokeWidth: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Stroke width" />
+          <span className="w-5 text-right tabular-nums text-muted">{st.strokeWidth}</span>
+        </div>
+      </Section>
+      <Section label="Shadow" onApplyAll={() => applyAll('shadow')}>
+        <div className="flex items-center gap-2">
+          <input type="range" min={0} max={12} step={1} value={st.shadow ?? 0} onChange={(e) => setStyle({ shadow: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Shadow depth" />
+          <span className="w-5 text-right tabular-nums text-muted">{st.shadow ?? 0}</span>
+        </div>
+      </Section>
+      <Section label="Background" onApplyAll={() => applyAll('background')}>
+        <div className="flex items-center gap-2">
+          <button type="button" aria-pressed={!st.bg} onClick={() => setStyle({ bg: undefined })} className={`h-7 px-2 rounded-md text-xs ${!st.bg ? 'text-mint bg-sel' : 'text-muted bg-field hover:bg-hover'}`}>None</button>
+          <ColorDot value={st.bg ? st.bg.slice(0, 7) : '#000000'} onPick={(hex) => setStyle({ bg: hex + 'b3' })} label="Background colour" />
+          {st.bg && <span className="text-faint">70% opacity</span>}
+        </div>
+      </Section>
+      <Section label="Line spacing" onApplyAll={() => applyAll('spacing')}>
         <div className="flex items-center gap-2">
           <input type="range" min={0.8} max={2} step={0.1} value={st.lineSpacing} onChange={(e) => setStyle({ lineSpacing: Number(e.target.value) })} className="flex-1 min-w-0" aria-label="Line spacing" />
           <span className="w-6 text-right tabular-nums text-muted">{st.lineSpacing.toFixed(1)}</span>
         </div>
-      </Row>
+      </Section>
 
       <div className="flex flex-col gap-1.5 border-t border-line pt-3">
         <span className="text-muted text-xs">Style presets</span>
@@ -212,10 +255,6 @@ function TextTab({ cap }: { cap: Caption }) {
           </form>
         )}
       </div>
-      <button type="button" className="btn-soft h-8 text-xs font-normal"
-        onClick={() => { update((p) => ({ ...p, captions: p.captions.map((c) => ({ ...c, style: { ...st }, maxWidth: cap.maxWidth })) })); toast({ kind: 'success', text: 'Style applied to all captions' }); }}>
-        Apply to all captions
-      </button>
         </>
       )}
       <button type="button" className="btn-icon h-8 text-xs font-normal text-[#ffb4b4] hover:bg-[#2a1a1d]" onClick={deleteSelection}>
@@ -234,7 +273,43 @@ const OUT_ANIMS: [AnimOut, string][] = [['none', 'None'], ['fade', 'Fade out'], 
 const LOOP_ANIMS: [AnimLoop, string][] = [['none', 'None'], ['pulse', 'Pulse'], ['wiggle', 'Wiggle']];
 const outline = '0 1px 0 #000, 1px 0 0 #000, -1px 0 0 #000, 0 -1px 0 #000';
 
-function AnimGrid<T extends string>({ title, kind, items, value, onPick }: { title: string; kind: 'in' | 'out' | 'loop'; items: [T, string][]; value: T; onPick: (v: T) => void }) {
+/** Animation thumbnail: plays a looping live preview of itself (shared/captionAnim.ts) while hovered. */
+function AnimTile({ kind, id, dur }: { kind: 'in' | 'out' | 'loop'; id: string; dur: number }) {
+  const [t, setT] = useState<number | null>(null);
+  const live = t !== null;
+  useEffect(() => {
+    if (!live) return;
+    let raf = 0;
+    const t0 = performance.now();
+    const tick = () => { setT((performance.now() - t0) / 1000); raf = requestAnimationFrame(tick); };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [live]);
+  const st: AnimStyle = kind === 'in' ? { animation: id, animInDur: dur } : kind === 'out' ? { animOut: id, animOutDur: dur } : { animLoop: id };
+  // One cycle: In plays then holds; Out holds then plays; then a short gap.
+  const len = kind === 'loop' ? 1.4 : dur + 0.7;
+  const cycle = len + (kind === 'loop' ? 0 : 0.35);
+  const local = live ? t! % cycle : 0;
+  const f = !live ? { opacity: 1, scaleX: 1, scaleY: 1, rotate: 0, pin: 1, pout: 0 } : local <= len ? captionAnimFrame(st, local, 0, len) : null;
+  const letters = ['A', 'a'];
+  const shown = id === 'typewriter' && f ? revealCount(letters.length, f.pin) : letters.length;
+  return (
+    <span className="w-full h-10 rounded checker flex items-center justify-center overflow-hidden"
+      onMouseEnter={() => setT(0)} onMouseLeave={() => setT(null)}>
+      <span className="font-extrabold text-sm text-white inline-block" style={{
+        textShadow: outline,
+        opacity: f ? f.opacity : 0,
+        transform: f ? `scale(${f.scaleX}, ${f.scaleY}) rotate(${f.rotate}deg)` : undefined,
+      }}>
+        {letters.map((l, i) => <span key={i} style={{ visibility: i < shown ? 'visible' : 'hidden' }}>{l}</span>)}
+      </span>
+    </span>
+  );
+}
+
+function AnimGrid<T extends string>({ title, kind, items, value, onPick, dur, onDur }: {
+  title: string; kind: 'in' | 'out' | 'loop'; items: [T, string][]; value: T; onPick: (v: T) => void; dur?: number; onDur?: (v: number) => void;
+}) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-muted text-xs">{title}</span>
@@ -242,31 +317,34 @@ function AnimGrid<T extends string>({ title, kind, items, value, onPick }: { tit
         {items.map(([id, label]) => (
           <button key={id} type="button" aria-pressed={value === id} onClick={() => onPick(id)} title={`${label} (hover to preview)`}
             className={`flex flex-col items-center gap-1 p-1 rounded-md ${value === id ? 'bg-sel ring-1 ring-mint' : 'bg-raised hover:bg-hover'}`}>
-            <span className={`w-full h-10 rounded checker flex items-center justify-center overflow-hidden preview-${kind}-${id}`}>
-              <span className="font-extrabold text-sm text-white inline-block" style={{ textShadow: outline }}>Aa</span>
-            </span>
+            <AnimTile kind={kind} id={id} dur={dur ?? DEFAULT_ANIM_DUR} />
             <span className={`text-[11px] ${value === id ? 'text-mint' : 'text-muted'}`}>{label}</span>
           </button>
         ))}
       </div>
+      {onDur && (
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-muted w-[56px] shrink-0">Duration</span>
+          <input type="range" min={0.1} max={1} step={0.05} value={dur ?? DEFAULT_ANIM_DUR} disabled={value === 'none'}
+            onChange={(e) => onDur(Number(e.target.value))} className="flex-1 min-w-0 disabled:opacity-40" aria-label={`${title} duration`} />
+          <span className="w-9 text-right tabular-nums text-muted">{(dur ?? DEFAULT_ANIM_DUR).toFixed(2)}s</span>
+        </div>
+      )}
     </div>
   );
 }
 
 function AnimationTab({ cap }: { cap: Caption }) {
-  const update = useProjectStore((s) => s.update);
-  const toast = useEditor((s) => s.toast);
   const setStyle = useSetStyle(cap);
   const st = cap.style;
   return (
     <>
-      <AnimGrid title="In" kind="in" items={IN_ANIMS} value={st.animation} onPick={(v) => setStyle({ animation: v })} />
-      <AnimGrid title="Out" kind="out" items={OUT_ANIMS} value={st.animOut || 'none'} onPick={(v) => setStyle({ animOut: v })} />
+      <AnimGrid title="In" kind="in" items={IN_ANIMS} value={st.animation} onPick={(v) => setStyle({ animation: v })}
+        dur={st.animInDur ?? DEFAULT_ANIM_DUR} onDur={(v) => setStyle({ animInDur: v })} />
+      <AnimGrid title="Out" kind="out" items={OUT_ANIMS} value={st.animOut || 'none'} onPick={(v) => setStyle({ animOut: v })}
+        dur={st.animOutDur ?? DEFAULT_ANIM_DUR} onDur={(v) => setStyle({ animOutDur: v })} />
       <AnimGrid title="Loop" kind="loop" items={LOOP_ANIMS} value={st.animLoop || 'none'} onPick={(v) => setStyle({ animLoop: v })} />
-      <button type="button" className="btn-soft h-8 text-xs font-normal" onClick={() => {
-        update((p) => ({ ...p, captions: p.captions.map((c) => ({ ...c, style: { ...c.style, animation: st.animation, animOut: st.animOut, animLoop: st.animLoop } })) }));
-        toast({ kind: 'success', text: 'Animation applied to all captions' });
-      }}>Apply animation to all captions</button>
+      <p className="m-0 text-faint text-xs leading-snug">On short captions In + Out are shortened so they never run longer than the caption.</p>
     </>
   );
 }
@@ -276,8 +354,7 @@ function AnimationTab({ cap }: { cap: Caption }) {
 // ---------------------------------------------------------------------------
 
 function HighlightTab({ cap }: { cap: Caption }) {
-  const update = useProjectStore((s) => s.update);
-  const toast = useEditor((s) => s.toast);
+  const applyAll = useApplyAll(cap);
   const setStyle = useSetStyle(cap);
   const st = cap.style;
   return (
@@ -289,10 +366,7 @@ function HighlightTab({ cap }: { cap: Caption }) {
       <Row label="Highlight"><Swatches list={HIGHLIGHT_SWATCHES} value={st.highlightColor} onPick={(hex) => setStyle({ highlightColor: hex })} label="highlight colour" /></Row>
       <Row label="Keywords"><Swatches list={HIGHLIGHT_SWATCHES} value={st.keywordColor || st.highlightColor} onPick={(hex) => setStyle({ keywordColor: hex })} label="keyword colour" /></Row>
       <p className="m-0 text-faint text-xs leading-snug">The current word gets a pill in the highlight colour. Keywords (from “Auto-highlight keywords”) use the keyword colour.</p>
-      <button type="button" className="btn-soft h-8 text-xs font-normal" onClick={() => {
-        update((p) => ({ ...p, captions: p.captions.map((c) => ({ ...c, style: { ...c.style, wordHighlight: st.wordHighlight, highlightColor: st.highlightColor, keywordColor: st.keywordColor } })) }));
-        toast({ kind: 'success', text: 'Highlight applied to all captions' });
-      }}>Apply highlight to all captions</button>
+      <button type="button" className="btn-soft h-8 text-xs font-normal" onClick={() => applyAll('highlight')}>Apply highlight to all captions</button>
     </>
   );
 }
