@@ -13,8 +13,7 @@
   button, input, select, textarea { font-family: inherit; }
   button { cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
-  :focus-visible { outline: 2px solid #3ee0b5; outline-offset: 2px; }
-  input[type='checkbox'], input[type='range'] { accent-color: #3ee0b5; }
+  :focus-visible { outline: 2px solid #3ee0b5 !important; outline-offset: 2px; }  input[type='checkbox'], input[type='range'] { accent-color: #3ee0b5; }
   select { @apply bg-field text-ink; border-color: transparent !important; }
   input[type='text'], input[type='number'], input:not([type]), textarea { border-color: transparent !important; }
   h1, h2, h3 { font-weight: 600; }
@@ -35,8 +34,16 @@
   .btn-outline { @apply btn-secondary; }
   .btn-soft { @apply btn-secondary; }
   .label { @apply flex flex-col gap-1 text-muted text-xs; }
-  .card { @apply bg-panel rounded-xl; }
+  /* Design tokens: spacing 4/8/12/16 px, cards 8 px radius (rounded-lg), buttons 6 px (rounded-md),
+     one border colour (line), one accent (mint). Icon buttons are 32 px. */
+  .card { @apply bg-panel rounded-lg; }
   .panel-head { @apply h-10 shrink-0 flex items-center px-3 text-[13px] font-semibold; }
+  /* Right-panel sections: same header, labels in a fixed 88 px column, controls aligned. */
+  .sec-head { @apply text-[11px] font-semibold uppercase tracking-wide text-muted m-0; }
+  .prop-row { @apply grid grid-cols-[88px_minmax(0,1fr)] items-center gap-2 min-h-8; }
+  .prop-label { @apply text-muted text-xs truncate; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 

@@ -160,14 +160,14 @@ export function Toasts({ toasts, dismiss }: { toasts: { id: number; kind: string
     <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 items-center" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'}
-          className={`flex items-center gap-3 px-4 py-2.5 rounded-xl border shadow-xl max-w-[560px] ${t.kind === 'error' ? 'bg-[#1c1517] border-[#5a2a30]' : 'bg-raised border-line2'}`}>
+          className={`flex items-center gap-3 px-4 py-2 rounded-lg border shadow-xl max-w-[560px] ${t.kind === 'error' ? 'bg-[#1c1517] border-[#5a2a30]' : 'bg-raised border-line2'}`}>
           <span className="leading-snug">{t.text}</span>
           {t.action && (
             <button type="button" className="btn-primary h-8 px-3 text-xs" onClick={() => { t.action!.run(); dismiss(t.id); }}>
               {t.action.label}
             </button>
           )}
-          <button type="button" aria-label="Dismiss" className="text-muted hover:text-ink w-7 h-7 flex items-center justify-center" onClick={() => dismiss(t.id)}>
+          <button type="button" aria-label="Dismiss" title="Dismiss" className="text-muted hover:text-ink w-8 h-8 rounded-md flex items-center justify-center" onClick={() => dismiss(t.id)}>
             <Icons.Close size={14} />
           </button>
         </div>
@@ -180,3 +180,31 @@ export const swatchStyle = (hex: string, on: boolean) => ({
   background: hex,
   border: on ? '3px solid #3ee0b5' : '1px solid #3a3a42',
 });
+
+/** Scales its content down to FIT (contain) inside the parent box, with `pad` px padding. Never crops, never upscales. */
+export function FitBox({ children, pad = 8 }: { children: ReactNode; pad?: number }) {
+  const outer = useRef<HTMLDivElement>(null);
+  const inner = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const o = outer.current;
+    const i = inner.current;
+    if (!o || !i) return;
+    const fit = () => {
+      const w = i.scrollWidth || 1;
+      const h = i.scrollHeight || 1;
+      const s = Math.min(1, (o.clientWidth - pad * 2) / w, (o.clientHeight - pad * 2) / h);
+      i.style.transform = `scale(${Math.max(0.05, s)})`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(o);
+    ro.observe(i);
+    void document.fonts?.ready.then(fit);
+    return () => ro.disconnect();
+  }, [pad]);
+  return (
+    <div ref={outer} className="w-full h-full flex items-center justify-center overflow-hidden">
+      <div ref={inner} className="shrink-0 whitespace-nowrap origin-center">{children}</div>
+    </div>
+  );
+}

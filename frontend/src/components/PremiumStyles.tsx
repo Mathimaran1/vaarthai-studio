@@ -6,15 +6,18 @@ import { useEffect, useRef, useState } from 'react';
 import { drawCaptions, type RenderCaption } from '../../../shared/captionRenderer.ts';
 import type { Preset } from '../../../shared/premiumPresets.ts';
 import { loadPremiumFonts, newPresetId, premiumFontsLoaded } from '../lib/premium';
+import { alphaBBox, drawContain, type Box } from '../lib/thumbFit';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { allPremium, useSettings } from '../store/settingsStore';
 
-const SAMPLE = 'Naan content sales-la work panren';
+const SAMPLE = 'Naan work panren';
 const LOOP = 3.4; // seconds
+const VW = 360;
+const VH = 640;
 
 function sampleCaption(p: Preset): RenderCaption {
-  const words = SAMPLE.split(' ').map((t, k) => ({ text: t, start: 0.3 + k * 0.5, end: 0.8 + k * 0.5, emphasis: k === 2 }));
+  const words = SAMPLE.split(' ').map((t, k) => ({ text: t, start: 0.3 + k * 0.5, end: 0.8 + k * 0.5, emphasis: k === 1 }));
   return { id: p.id, text: SAMPLE, start: 0.1, end: 3.25, x: 0.5, y: 0.56, maxWidth: 0.9, words, preset: p };
 }
 
@@ -30,33 +33,46 @@ function Tile({ preset, on, onClick, onMenu }: { preset: Preset; on: boolean; on
     canvas.height = Math.round(H * dpr);
     const ctx = canvas.getContext('2d')!;
     const cap = sampleCaption(preset);
+    // Render into a virtual 9:16 frame, then fit (contain) the drawn area into the tile with padding.
+    const off = document.createElement('canvas');
+    off.width = VW;
+    off.height = VH;
+    const octx = off.getContext('2d', { willReadFrequently: true })!;
+    let box: Box | null = null;
     const t0 = performance.now();
     let raf = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       if (!premiumFontsLoaded()) return;
+      if (!box) {
+        octx.clearRect(0, 0, VW, VH);
+        drawCaptions(octx, [cap], 1.6, VW, VH);
+        const b = alphaBBox(off);
+        if (!b) return;
+        const m = Math.round(Math.max(b.w, b.h) * 0.08); // room for animation overshoot
+        box = { x: b.x - m, y: b.y - m, w: b.w + m * 2, h: b.h + m * 2 };
+      }
       // Still frame (all words shown, one highlighted) unless hovered: animate on hover only.
       const t = hover ? ((performance.now() - t0) / 1000) % LOOP : 1.6;
+      octx.clearRect(0, 0, VW, VH);
+      drawCaptions(octx, [cap], t, VW, VH);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, preset.tileBg || '#2a2a32');
-      g.addColorStop(1, '#141418');
-      ctx.fillStyle = g;
+      ctx.fillStyle = '#1a1a1f';
       ctx.fillRect(0, 0, W, H);
-      drawCaptions(ctx, [cap], t, W, H);
+      drawContain(ctx, off, box, W, H, 10);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   }, [preset, hover]);
   return (
-    <div className="relative group" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    <div className="relative group flex flex-col gap-1 min-w-0" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <button type="button" onClick={onClick} onContextMenu={onMenu} aria-pressed={on} title={`${preset.name}: click to apply, right-click for more`}
-        className={`block w-full rounded-lg overflow-hidden ${on ? 'ring-2 ring-mint' : 'hover:ring-1 hover:ring-[#3a3a42]'}`}>
-        <canvas ref={ref} aria-hidden="true" className="block w-full h-[100px]" />
+        className={`block w-full rounded-lg overflow-hidden border ${on ? 'border-mint' : 'border-line hover:border-line3'}`}>
+        <canvas ref={ref} aria-hidden="true" className="block w-full h-[72px]" />
       </button>
-      <span className="pointer-events-none absolute left-1.5 bottom-1 text-[10px] text-white/90 bg-black/50 px-1 rounded">{preset.name}</span>
-      <button type="button" aria-label={`More options for ${preset.name}`} onClick={onMenu}
-        className="absolute right-1 top-1 w-6 h-6 rounded bg-black/50 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center text-sm leading-none">⋯</button>
+      <span className="text-xs text-muted truncate" title={preset.name}>{preset.name}</span>
+      <button type="button" aria-label={`More options for ${preset.name}`} title={`More options for ${preset.name}`} onClick={onMenu}
+        className="absolute right-1 top-1 w-8 h-8 rounded-md bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-sm leading-none">⋯</button>
     </div>
   );
 }

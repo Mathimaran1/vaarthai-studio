@@ -1,6 +1,6 @@
 // Editor: top bar · tool rail · left panel · player · properties · timeline.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import ExportDialog from '../components/ExportDialog';
 import FindReplaceDialog from '../components/FindReplaceDialog';
@@ -17,7 +17,7 @@ import {
   addCaptionAtPlayhead, deleteSelection, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead,
 } from '../lib/editorActions';
 import { fixOverlaps, overlappingIds, timelineDuration } from '../lib/projectOps';
-import { COMPACT_MAX_H, useViewport } from '../lib/useViewport';
+import { COMPACT_MAX_H } from '../lib/useViewport';
 import { useEditor, type CaptionsTab } from '../store/editorStore';
 import { redo, undo, useProjectStore } from '../store/projectStore';
 
@@ -34,6 +34,64 @@ function isTyping(e: KeyboardEvent): boolean {
   return tag === 'SELECT';
 }
 
+const TL_KEY = 'vs-timeline-h';
+const TL_MIN = 200;
+/** Keeps 160 px for the player area above the timeline. */
+const tlMax = () => Math.max(TL_MIN, window.innerHeight - 56 - 160);
+const clampTl = (h: number) => Math.round(Math.min(tlMax(), Math.max(TL_MIN, h)));
+
+/** Timeline height in px: default 36% of the window, min 200 px, remembered in localStorage. */
+function useTimelineHeight(): [number, (h: number) => void] {
+  const [h, setH] = useState(() => {
+    const saved = Number(localStorage.getItem(TL_KEY));
+    return clampTl(saved > 0 ? saved : window.innerHeight * 0.36);
+  });
+  useEffect(() => {
+    const onResize = () => setH((v) => clampTl(v));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const set = (v: number) => {
+    const c = clampTl(v);
+    setH(c);
+    localStorage.setItem(TL_KEY, String(c));
+  };
+  return [h, set];
+}
+
+/** Drag handle on the timeline's top edge (pointer events; arrow keys also work). */
+function TimelineSplitter({ height, onChange }: { height: number; onChange: (h: number) => void }) {
+  const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    el.dataset.separator = 'active';
+    const y0 = e.clientY;
+    const h0 = height;
+    const move = (ev: PointerEvent) => onChange(h0 + (y0 - ev.clientY));
+    const up = () => {
+      delete el.dataset.separator;
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  };
+  return (
+    <div role="separator" aria-orientation="horizontal" aria-label="Resize timeline" title="Drag to resize the timeline"
+      aria-valuenow={height} aria-valuemin={TL_MIN} tabIndex={0}
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => onChange(window.innerHeight * 0.36)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowUp') { e.preventDefault(); onChange(height + 16); }
+        if (e.key === 'ArrowDown') { e.preventDefault(); onChange(height - 16); }
+      }}
+      className="resize-handle-h shrink-0 cursor-row-resize touch-none" />
+  );
+}
+
 export default function Editor() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -44,10 +102,7 @@ export default function Editor() {
   const toasts = useEditor((s) => s.toasts);
   const dismiss = useEditor((s) => s.dismiss);
   const [missing, setMissing] = useState(false);
-  const { compact } = useViewport();
-  // Compact (short window) and full layouts are remembered separately.
-  const rowsId = compact ? 'vs-rows-compact' : 'vs-rows';
-  const rows = useDefaultLayout({ id: rowsId, storage: localStorage });
+  const [tlH, setTlH] = useTimelineHeight();
   const cols = useDefaultLayout({ id: 'vs-cols', storage: localStorage });
   const loadedId = useRef<string | null>(null);
 
@@ -201,9 +256,9 @@ export default function Editor() {
   return (
     <div className="h-screen flex flex-col overflow-hidden">
       <TopBar />
-      {/* 4 resizable areas like CapCut; sizes are remembered in localStorage. */}
-      <Group key={rowsId} orientation="vertical" id={rowsId} className="flex-1 min-h-0" defaultLayout={rows.defaultLayout} onLayoutChanged={rows.onLayoutChanged}>
-        <Panel id="top" defaultSize={compact ? '66%' : '60%'} minSize="25%">
+      {/* Top: 3 resizable columns like CapCut; bottom: timeline resized by dragging its top edge. */}
+      <div className="flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-[160px]">
           <Group orientation="horizontal" id="vs-cols" className="h-full" defaultLayout={cols.defaultLayout} onLayoutChanged={cols.onLayoutChanged}>
             <Panel id="left" defaultSize="28%" minSize="300px">
               <section aria-label="Tools panel" className="h-full overflow-hidden"><LeftPanel /></section>
@@ -217,12 +272,12 @@ export default function Editor() {
               <PropertiesPanel />
             </Panel>
           </Group>
-        </Panel>
-        <Separator className="resize-handle-h" />
-        <Panel id="timeline" defaultSize={compact ? '34%' : '40%'} minSize="18%">
+        </div>
+        <TimelineSplitter height={tlH} onChange={setTlH} />
+        <div className="shrink-0 min-h-0" style={{ height: tlH }}>
           <Timeline />
-        </Panel>
-      </Group>
+        </div>
+      </div>
       {modal === 'find' && <FindReplaceDialog />}
       {modal === 'keys' && <ShortcutsDialog />}
       {modal === 'export' && <ExportDialog />}

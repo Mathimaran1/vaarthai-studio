@@ -1,4 +1,4 @@
-// Player (CapCut-style): "Player" header, the video canvas fitted to the
+// Player (CapCut-style): no title bar, the video canvas fitted to the
 // panel with the project ratio (contain), zoom (Fit/50–200%, Ctrl+wheel),
 // Space+drag panning, fullscreen, and the control bar.
 //
@@ -170,17 +170,14 @@ export default function Player() {
   const bg = project.background || '#000000';
 
   return (
-    <div ref={rootRef} className="h-full flex flex-col bg-bg min-w-0">
-      <div className="panel-head gap-3 border-b border-line font-normal">
-        <span className="font-semibold">Player</span>
-        {task && (
-          <span className="flex items-center gap-2 text-muted min-w-0" role="status">
-            <span className="truncate max-w-[180px]">{task.label}</span>
-            <ProgressBar value={task.progress} className="w-20" />
-            {task.cancel && <button type="button" onClick={task.cancel} className="text-muted hover:text-ink underline">Cancel</button>}
-          </span>
-        )}
-      </div>
+    <div ref={rootRef} className="h-full flex flex-col bg-bg min-w-0 relative">
+      {task && (
+        <div role="status" className="absolute top-2 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-16px)] flex items-center gap-2 h-8 px-3 rounded-lg bg-raised/95 border border-line text-muted text-xs shadow-lg">
+          <span className="truncate max-w-[180px]" title={task.label}>{task.label}</span>
+          <ProgressBar value={task.progress} className="w-20 shrink-0" />
+          {task.cancel && <button type="button" onClick={task.cancel} className="text-muted hover:text-ink underline shrink-0">Cancel</button>}
+        </div>
+      )}
 
       <div ref={areaRef}
         className={`flex-1 min-h-0 relative ${zoomed ? 'overflow-auto' : 'overflow-hidden'} ${panMode ? 'cursor-grab' : ''}`}
@@ -247,7 +244,7 @@ export default function Player() {
             {ZOOMS.map((z) => <option key={String(z)} value={String(z)}>{z === 'fit' ? 'Fit' : `${Math.round(z * 100)}%`}</option>)}
           </select>
           <button type="button" aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title={fullscreen ? 'Exit fullscreen (Esc)' : 'Fullscreen'} onClick={toggleFullscreen}
-            className="btn-icon w-7 h-7">
+            className="btn-icon w-8 h-8">
             {fullscreen ? <Icons.Shrink size={15} /> : <Icons.Expand size={15} />}
           </button>
         </div>

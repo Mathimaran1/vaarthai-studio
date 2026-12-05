@@ -8,6 +8,12 @@
 - Round 13: boxed caption styles drawn as ASS vector shapes in the export.
 - Tests at last count: frontend vitest, backend pytest, render snapshot; `npm run build` clean.
 
+## Round 15: calm 1366x768 layout (done)
+- Timeline: own drag handle (36% default, min 200 px, `vs-timeline-h`); no Player bar; undo/redo only in timeline; tabs = one scrollable row; Captions/Media views = pill control (short labels, full name as tooltip); inline project rename; project info when nothing selected.
+- Text tab: 15 template presets in 5 groups (`lib/textTemplatePresets.ts`), rendered once by the shared renderer, fitted into square tiles (`lib/thumbFit.ts`), cached; pointer-event drag (`lib/templateDrag.ts`). Styles/premium tiles use the same fit rule (`FitBox`).
+- Tokens in `index.css` (`.sec-head`, `.prop-row` 88 px label column). Decision: timeline track-head toggles stay 24 px (rows are 24–30 px tall), with tooltips; Media views also got the pill control for consistency.
+- Check: `node scripts/check-layout-ui.mjs <dir>` (3 screenshots at 1366x768).
+
 ## Round 14: "viral reel" fonts and caption style (done)
 
 - Studied a reference reel (saved privately in `reference/`, gitignored). The style notes are in `docs/reference/viral-reel-style.md`.

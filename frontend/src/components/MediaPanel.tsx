@@ -92,9 +92,9 @@ export default function MediaPanel() {
                   {m.thumbUrl && <img src={m.thumbUrl} alt="" className="w-full h-full object-cover" draggable={false} />}
                   <span className="absolute left-1 bottom-1 bg-black/70 px-1.5 py-px rounded-[3px] text-[10px] text-white">{m.kind === 'image' ? 'Photo' : formatShort(m.duration)}</span>
                   <button type="button" aria-label={`Add ${m.name} as overlay at the playhead`} title="Add as overlay (new track above Main) at playhead" onClick={() => addOverlay(m)}
-                    className="absolute right-1 top-1 w-7 h-7 rounded-md bg-mint text-bg font-extrabold text-[15px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">+</button>
+                    className="absolute right-1 top-1 w-8 h-8 rounded-md bg-mint text-bg font-extrabold text-[15px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">+</button>
                   <button type="button" aria-label={`Add ${m.name} to the main video at the playhead`} title="Add to main video at playhead" onClick={() => addAtPlayhead(m)}
-                    className="absolute right-1 top-9 w-7 h-7 rounded-md bg-black/75 text-white flex items-center justify-center hover:bg-black opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"><Icons.Film size={14} /></button>
+                    className="absolute right-1 top-10 w-8 h-8 rounded-md bg-black/75 text-white flex items-center justify-center hover:bg-black opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"><Icons.Film size={14} /></button>
                 </div>
                 <span className="text-[11px] text-muted truncate" title={m.name}>{m.name}</span>
               </div>

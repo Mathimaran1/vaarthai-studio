@@ -48,12 +48,12 @@ export function LayerTrackHead({ track, h }: { track: Track; h: number }) {
       <span className="shrink-0">{icon}</span>
       <span className="truncate flex-1 text-[11px]" title={track.name}>{track.name}</span>
       <span className="hidden group-hover:flex group-focus-within:flex">
-        <button type="button" aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.name}`} aria-pressed={!!track.locked} className={btn(!!track.locked)} onClick={() => toggle('locked')}><Icons.Lock size={12} /></button>
+        <button type="button" aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.name}`} aria-pressed={!!track.locked} title={track.locked ? 'Unlock track' : 'Lock track'} className={btn(!!track.locked)} onClick={() => toggle('locked')}><Icons.Lock size={12} /></button>
         {track.kind !== 'sfx' && (
-          <button type="button" aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.name}`} aria-pressed={!!track.hidden} className={btn(!!track.hidden)} onClick={() => toggle('hidden')}><Icons.Eye size={12} /></button>
+          <button type="button" aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.name}`} aria-pressed={!!track.hidden} title={track.hidden ? 'Show track' : 'Hide track'} className={btn(!!track.hidden)} onClick={() => toggle('hidden')}><Icons.Eye size={12} /></button>
         )}
         {track.kind !== 'text' && (
-          <button type="button" aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.name}`} aria-pressed={!!track.muted} className={btn(!!track.muted)} onClick={() => toggle('muted')}><Icons.Mute size={12} /></button>
+          <button type="button" aria-label={`${track.muted ? 'Unmute' : 'Mute'} ${track.name}`} aria-pressed={!!track.muted} title={track.muted ? 'Unmute' : 'Mute'} className={btn(!!track.muted)} onClick={() => toggle('muted')}><Icons.Mute size={12} /></button>
         )}
       </span>
     </div>

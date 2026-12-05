@@ -22,9 +22,9 @@ import { Icons } from './ui';
 const update = (fn: (p: Project) => Project) => useProjectStore.getState().update(fn);
 const fieldCls = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex items-center gap-2 text-xs"><span className="text-muted w-[78px] shrink-0">{label}</span><div className="min-w-0 flex-1 flex items-center gap-1.5">{children}</div></div>
+  <div className="prop-row text-xs"><span className="prop-label" title={label}>{label}</span><div className="min-w-0 flex items-center gap-2">{children}</div></div>
 );
-const H = ({ children }: { children: ReactNode }) => <h3 className="m-0 mt-1 text-[12px] font-semibold text-ink">{children}</h3>;
+const H = ({ children }: { children: ReactNode }) => <h3 className="sec-head mt-1">{children}</h3>;
 
 /** A slider that is one undo step per drag. */
 function Slider({ value, min, max, step, onChange, label, fmt }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; fmt?: (v: number) => string }) {
@@ -51,7 +51,7 @@ export function LayerProps({ id }: { id: string }) {
   return (
     <aside aria-label="Properties" className="h-full bg-panel flex flex-col min-w-0 text-[13px]">
       <div className="panel-head border-b border-line">{title}</div>
-      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5 [&>*]:shrink-0">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 flex flex-col gap-3 [&>*]:shrink-0">
         {layer.kind === 'media' && <p className="m-0 text-muted break-all text-xs">{project.media.find((m) => m.id === layer.mediaId)?.name ?? 'Missing file'}</p>}
         <Row label="Time"><span className="tabular-nums text-muted">{formatTenths(layer.start)} → {formatTenths(layer.end)} ({formatTenths(layer.end - layer.start)})</span></Row>
         {layer.kind === 'text' && <TemplateFields layer={layer} />}
@@ -538,7 +538,7 @@ export function TransitionProps({ clipId }: { clipId: string }) {
   return (
     <aside aria-label="Properties" className="h-full bg-panel flex flex-col min-w-0 text-[13px]">
       <div className="panel-head border-b border-line">Transition</div>
-      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 flex flex-col gap-3">
         <TransitionPick label="Type" value={clip.transitionIn} onChange={set} />
         <p className="m-0 text-faint text-[11px] leading-snug">Duration is in milliseconds (default 300). You can also drag the right edge of the transition on the timeline.</p>
         <button type="button" className="btn-icon h-8 text-xs font-normal text-[#ffb4b4] hover:bg-[#2a1a1d]" onClick={deleteSelection}><Icons.Trash size={14} />Remove transition</button>

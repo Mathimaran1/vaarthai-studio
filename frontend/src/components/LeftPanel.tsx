@@ -1,5 +1,5 @@
-// Left tool panel (CapCut-style): horizontal icon tabs across the top, a
-// narrow sub-menu column on the left for Media / Captions, content on the right.
+// Left tool panel (CapCut-style): one scrollable row of icon tabs across the top,
+// a pill segmented control for Media / Captions views, content below.
 
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
@@ -8,13 +8,12 @@ import { allPresets, defaultCaptionStyle, useSettings } from '../store/settingsS
 import { addCaptionAtPlayhead } from '../lib/editorActions';
 import { useProjectStore } from '../store/projectStore';
 import { applyPreset } from '../lib/presets';
-import { useViewport } from '../lib/useViewport';
 import CaptionsPanel, { CAPTION_VIEWS } from './CaptionsPanel';
 import { captionTextStyle } from './CaptionOverlay';
 import MediaPanel from './MediaPanel';
 import { AnimatePanel, AudioPanel, StylesPanel } from './StylePanels';
 import { BrollPanel, EffectsPanel, LayoutsPanel, SoundsPanel, TemplatesSection } from './StoryPanels';
-import { Icons } from './ui';
+import { FitBox, Icons } from './ui';
 
 type IconC = (p: { size?: number; strokeWidth?: number }) => ReactElement;
 const TABS: { id: Tab; label: string; Icon: IconC }[] = [
@@ -30,6 +29,9 @@ const TABS: { id: Tab; label: string; Icon: IconC }[] = [
   { id: 'settings', label: 'Settings', Icon: Icons.Settings },
 ];
 
+/** Short pill labels (full name is the tooltip / accessible name). */
+const SHORT: Record<string, string> = { auto: 'Auto', local: 'Local', paste: 'Script', list: 'List' };
+
 const MEDIA_VIEWS: [MediaView, string][] = [['import', 'Import'], ['videos', 'Videos'], ['photos', 'Photos'], ['music', 'Music'], ['broll', 'B-roll']];
 
 export default function LeftPanel() {
@@ -37,82 +39,85 @@ export default function LeftPanel() {
   const captionsTab = useEditor((s) => s.captionsTab);
   const mediaView = useEditor((s) => s.mediaView);
   const set = useEditor((s) => s.set);
-  const { narrow } = useViewport();
   const navRef = useRef<HTMLElement>(null);
-  const [navW, setNavW] = useState(400);
-  const [moreOpen, setMoreOpen] = useState(false);
 
+  // Keep the active tab in view inside the scrollable tab row.
+  useLayoutEffect(() => {
+    const btn = navRef.current?.querySelector<HTMLElement>(`[data-tab="${panel}"]`);
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [panel]);
+
+  // Mouse wheel scrolls the tab row sideways.
   useLayoutEffect(() => {
     const el = navRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setNavW(el.clientWidth));
-    ro.observe(el);
-    setNavW(el.clientWidth);
-    return () => ro.disconnect();
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
-  // Below 1440px: 5 tabs + "More". Labels only when every tab gets >= 56px.
-  const visible = narrow ? TABS.slice(0, 5) : TABS;
-  const overflow = narrow ? TABS.slice(5) : [];
-  const slots = visible.length + (overflow.length ? 1 : 0);
-  const iconOnly = navW / slots < 56;
-  const hiddenActive = overflow.find((t) => t.id === panel);
+  // Edge fades + arrow buttons show when more tabs are hidden to either side.
+  const [edges, setEdges] = useState({ l: false, r: false });
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const upd = () => setEdges({ l: el.scrollLeft > 2, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
+    upd();
+    el.addEventListener('scroll', upd, { passive: true });
+    const ro = new ResizeObserver(upd);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', upd); ro.disconnect(); };
+  }, []);
+  const scrollTabs = (dir: 1 | -1) => navRef.current?.scrollBy({ left: dir * 192, behavior: 'smooth' });
 
   const sub: { items: [string, string][]; value: string; pick: (v: string) => void } | null =
     panel === 'captions' ? { items: CAPTION_VIEWS, value: captionsTab, pick: (v) => set({ captionsTab: v as typeof captionsTab }) }
       : panel === 'media' ? { items: MEDIA_VIEWS, value: mediaView, pick: (v) => set({ mediaView: v as MediaView }) }
         : null;
 
-  const tabCls = (on: boolean) =>
-    `relative flex-1 min-w-0 h-10 flex flex-col items-center justify-center gap-0.5 text-[10.5px] leading-none ${on ? 'text-mint' : 'text-muted hover:text-ink'}`;
-  const underline = <span aria-hidden="true" className="absolute left-2 right-2 bottom-0 h-0.5 rounded bg-mint" />;
-
   return (
     <div className="h-full flex flex-col bg-panel min-w-0">
-      <nav ref={navRef} aria-label="Tools" className="flex shrink-0 h-10 border-b border-line">
-        {visible.map(({ id, label, Icon }) => (
-          <button key={id} type="button" aria-pressed={panel === id} aria-label={label} title={label}
-            onClick={() => set({ panel: id })} className={tabCls(panel === id)}>
-            <Icon size={iconOnly ? 18 : 15} strokeWidth={1.8} />
-            {!iconOnly && <span>{label}</span>}
-            {panel === id && underline}
-          </button>
-        ))}
-        {overflow.length > 0 && (
-          <div className="relative flex-1 min-w-0 flex">
-            <button type="button" aria-haspopup="menu" aria-expanded={moreOpen} title="More tools" onClick={() => setMoreOpen((v) => !v)}
-              className={tabCls(!!hiddenActive)}>
-              {hiddenActive ? <hiddenActive.Icon size={iconOnly ? 18 : 15} strokeWidth={1.8} /> : <span aria-hidden="true" className="text-base leading-none">⋯</span>}
-              {!iconOnly && <span>{hiddenActive ? hiddenActive.label : 'More'} ▾</span>}
-              {hiddenActive && underline}
+      <div className="relative shrink-0 border-b border-line">
+      {edges.l && (
+        <button type="button" aria-label="Scroll tabs left" title="More tabs" onClick={() => scrollTabs(-1)}
+          className="absolute left-0 top-0 bottom-0 z-10 w-8 flex items-center justify-center text-muted hover:text-ink bg-gradient-to-r from-panel via-panel to-transparent rounded-none">‹</button>
+      )}
+      {edges.r && (
+        <button type="button" aria-label="Scroll tabs right" title="More tabs" onClick={() => scrollTabs(1)}
+          className="absolute right-0 top-0 bottom-0 z-10 w-8 flex items-center justify-center text-muted hover:text-ink bg-gradient-to-l from-panel via-panel to-transparent rounded-none">›</button>
+      )}
+      <nav ref={navRef} aria-label="Tools" className="no-scrollbar flex h-14 overflow-x-auto overflow-y-hidden">
+        {TABS.map(({ id, label, Icon }) => {
+          const on = panel === id;
+          return (
+            <button key={id} data-tab={id} type="button" aria-pressed={on} title={label}
+              onClick={() => set({ panel: id })}
+              className={`relative shrink-0 w-16 h-full flex flex-col items-center justify-center gap-1 text-[11px] leading-none rounded-none ${on ? 'text-mint' : 'text-muted hover:text-ink'}`}>
+              <Icon size={18} strokeWidth={1.8} />
+              <span>{label}</span>
+              {on && <span aria-hidden="true" className="absolute left-3 right-3 bottom-0 h-0.5 rounded bg-mint" />}
             </button>
-            {moreOpen && (
-              <>
-                <div className="fixed inset-0 z-30" onClick={() => setMoreOpen(false)} />
-                <div role="menu" className="absolute right-0 top-10 z-40 min-w-[150px] bg-raised rounded-lg p-1 shadow-xl">
-                  {overflow.map(({ id, label, Icon }) => (
-                    <button key={id} role="menuitem" type="button" onClick={() => { set({ panel: id }); setMoreOpen(false); }}
-                      className={`w-full h-8 px-2 rounded-md flex items-center gap-2 text-[13px] ${panel === id ? 'text-mint' : 'text-ink'} hover:bg-hover`}>
-                      <Icon size={15} strokeWidth={1.8} />{label}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
+          );
+        })}
       </nav>
-      <div className="flex flex-1 min-h-0">
-        {sub && (
-          <div role="tablist" aria-orientation="vertical" aria-label={`${panel} views`} className="w-[96px] shrink-0 bg-[#131317] py-2 flex flex-col gap-1 overflow-y-auto">
+      </div>
+      {sub && (
+        <div role="tablist" aria-label={`${panel} views`} className="shrink-0 px-3 pt-3">
+          <div className="flex p-1 gap-1 rounded-lg bg-[#111114] border border-line">
             {sub.items.map(([id, label]) => (
-              <button key={id} role="tab" type="button" aria-selected={sub.value === id} onClick={() => sub.pick(id)}
-                className={`mx-1.5 px-2 py-1.5 rounded-md text-left text-xs leading-tight ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink hover:bg-raised'}`}>{label}</button>
+              <button key={id} role="tab" type="button" aria-selected={sub.value === id} aria-label={label} title={label} onClick={() => sub.pick(id)}
+                className={`flex-1 min-w-0 h-7 px-2 rounded-md text-xs truncate ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink'}`}>{SHORT[id] ?? label}</button>
             ))}
           </div>
-        )}
+        </div>
+      )}
+      <div className="flex flex-1 min-h-0">
         {/* Keyed by view so every view opens scrolled to the top. */}
-        <div key={`${panel}:${sub?.value ?? ''}`} className="flex-1 min-w-0 overflow-y-auto" role="tabpanel">
+        <div key={`${panel}:${sub?.value ?? ''}`} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden" role="tabpanel">
           {panel === 'media' && (mediaView === 'broll' ? <BrollPanel /> : <MediaPanel />)}
           {panel === 'audio' && <AudioPanel />}
           {panel === 'text' && <TextPanel />}
@@ -150,25 +155,28 @@ function TextPanel() {
   };
 
   return (
-    <div className="p-3 flex flex-col gap-2">
-      <h2 className="m-0 text-sm font-semibold">{selected ? 'Change style' : 'Add text'}</h2>
-      <p className="m-0 text-muted text-xs">{selected ? 'Click a style to apply it to the selected text.' : 'Click a style to add text at the playhead.'}</p>
-      <button type="button" className="btn-primary h-9 text-xs" onClick={() => addCaptionAtPlayhead()}><Icons.Plus size={13} strokeWidth={2.6} />Add new text</button>
-      <div className="grid grid-cols-2 gap-2">
-        {Object.entries(presets).map(([name, st]) => {
-          const on = selected?.style.preset === name;
-          return (
-            <button key={name} type="button" aria-pressed={selected ? on : undefined} onClick={() => pick(name)}
-              title={selected ? `Apply ${name} to the selected text` : `Add text in ${name} style`}
-              className={`h-16 rounded-lg checker flex items-center justify-center overflow-hidden ${on ? 'ring-2 ring-mint' : 'hover:ring-1 hover:ring-[#3a3a42]'}`}>
-              <span style={{ ...captionTextStyle({ id: '', text: '', start: 0, end: 1, x: 0, y: 0, maxWidth: 1, script: 'tanglish', style: st }, 0.3) }}>{name}</span>
-            </button>
-          );
-        })}
-      </div>
-      <p className="m-0 text-faint text-xs">Double-click text on the video to type.</p>
-      <div className="h-px bg-line my-2" />
+    <div className="p-3 flex flex-col gap-4">
+      <p className="m-0 text-faint text-xs truncate" title="Click to add at the playhead, or drag onto the timeline">Click to add at the playhead, or drag onto the timeline</p>
+      <button type="button" className="btn-primary h-8 text-xs" onClick={() => addCaptionAtPlayhead()}><Icons.Plus size={13} strokeWidth={2.6} />Add new text</button>
       <TemplatesSection />
+      <section className="flex flex-col gap-2">
+        <h3 className="sec-head">{selected ? 'Caption styles · apply to selected' : 'Caption styles'}</h3>
+        <div className="grid grid-cols-2 gap-2">
+          {Object.entries(presets).map(([name, st]) => {
+            const on = selected?.style.preset === name;
+            return (
+              <button key={name} type="button" aria-pressed={selected ? on : undefined} onClick={() => pick(name)}
+                title={selected ? `Apply ${name} to the selected text` : `Add text in ${name} style`}
+                className="group flex flex-col gap-1 min-w-0 text-left">
+                <span className={`w-full h-16 rounded-lg bg-[#1a1a1f] border ${on ? 'border-mint' : 'border-line group-hover:border-line3'}`}>
+                  <FitBox><span style={{ ...captionTextStyle({ id: '', text: '', start: 0, end: 1, x: 0, y: 0, maxWidth: 1, script: 'tanglish', style: st }, 0.3), whiteSpace: 'nowrap' }}>Your text</span></FitBox>
+                </span>
+                <span className="text-xs text-muted truncate w-full">{name}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
     </div>
   );
 }

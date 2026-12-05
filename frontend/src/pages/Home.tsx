@@ -131,7 +131,7 @@ export default function Home() {
         ) : (
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {shown.map((p, i) => (
-              <div key={p.id} className="group relative bg-panel border border-line rounded-xl overflow-hidden hover:border-line3">
+              <div key={p.id} className="group relative bg-panel border border-line rounded-lg overflow-hidden hover:border-line3">
                 <Link to={`/editor/${p.id}`} className="no-underline text-ink flex flex-col">
                   <div className="relative aspect-[16/10] bg-cover bg-center" style={{ background: p.thumbUrl ? `center / cover no-repeat url(${p.thumbUrl}), ${TINTS[i % 6]}` : TINTS[i % 6] }}>
                     <span className="absolute right-2 bottom-2 bg-black/70 px-1.5 py-0.5 rounded text-[11px] text-white">{formatShort(p.duration)}</span>

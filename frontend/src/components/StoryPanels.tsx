@@ -6,12 +6,12 @@ import {
   EFFECTS, LAYOUTS, MOTION_PRESETS, TRANSITIONS,
   type Edge, type EffectType, type LayoutId, type MediaLayer, type TemplateId, type TransitionType,
 } from '../../../shared/layers.ts';
-import { drawTemplate, TEMPLATES } from '../../../shared/textTemplates.ts';
+import { presetByKey, templateThumb, TEMPLATE_GROUPS, TEXT_TEMPLATE_PRESETS, type TextTemplatePreset } from '../lib/textTemplatePresets';
+import { startTemplateDrag, templateJustDragged, useTemplateDrag } from '../lib/templateDrag';
 import { ApiError, listSfx, stockImport, stockSearch, stockStatus, suggestBroll, type SfxItem, type StockResult } from '../lib/api';
-import { EFFECT_DND, MEDIA_DND, SFX_DND, TEMPLATE_DND, TRANSITION_DND } from '../lib/dnd';
+import { EFFECT_DND, MEDIA_DND, SFX_DND, TRANSITION_DND } from '../lib/dnd';
 import { addImportedMedia } from '../lib/editorActions';
 import { addLayer, applyLayout, applyMotion, newAdjustLayer, newMediaLayer, newSfx, newTextLayer, pruneTracks } from '../lib/layerOps';
-import { loadPremiumFonts } from '../lib/premium';
 import { clipAt, uid } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import { useEditor } from '../store/editorStore';
@@ -64,45 +64,72 @@ export function addTemplate(id: TemplateId, at?: number, data: Record<string, st
   return l;
 }
 
-function TemplateThumb({ id }: { id: TemplateId }) {
-  const ref = useRef<HTMLCanvasElement>(null);
+/** Add a template preset (Text tab). `at` defaults to the playhead; `trackId` picks a text track. */
+export function addTemplatePreset(key: string, at?: number, trackId?: string) {
+  const p = presetByKey(key);
+  if (!p) return;
+  const l = newTextLayer(p.template, at ?? ed().time, { ...brandData(p.template), ...p.data });
+  update((q) => addLayer(q, l, 'text', trackId));
+  ed().select({ kind: 'layer', id: l.id });
+}
+
+function useTemplateThumb(p: TextTemplatePreset): string | null {
+  const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    void loadPremiumFonts().catch(() => undefined).then(() => {
-      const c = ref.current;
-      if (!alive || !c) return;
-      const ctx = c.getContext('2d')!;
-      const W = c.width;
-      const H = c.height;
-      ctx.clearRect(0, 0, W, H);
-      const def = TEMPLATES.find((t) => t.id === id)!;
-      const l = newTextLayer(id, 0, brandData(id));
-      ctx.save();
-      ctx.translate(0, (0.5 - def.y) * H * (id === 'endcard' ? 0 : 1)); // centre the template in the tile
-      drawTemplate(ctx as never, l, def.duration * 0.6, def.duration, W, H, { image: () => null });
-      ctx.restore();
-    });
+    void templateThumb(p, brandData(p.template)).then((u) => { if (alive) setUrl(u); });
     return () => { alive = false; };
-  }, [id]);
-  return <canvas ref={ref} width={216} height={384} className="w-full h-full object-cover" aria-hidden="true" />;
+  }, [p]);
+  return url;
+}
+
+function TemplateTile({ p }: { p: TextTemplatePreset }) {
+  const url = useTemplateThumb(p);
+  return (
+    <div className="group flex flex-col gap-1 min-w-0">
+      <div role="button" tabIndex={0} aria-label={p.label} title={`${p.label}: click to add at the playhead, or drag onto the timeline`}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addTemplatePreset(p.key); } }}
+        className="relative aspect-square rounded-lg bg-[#1a1a1f] border border-line overflow-hidden cursor-grab group-hover:border-line3 touch-none"
+        onPointerDown={(e) => startTemplateDrag(e, { key: p.key, label: p.label, thumb: url ?? undefined })}
+        onClick={() => { if (!templateJustDragged()) addTemplatePreset(p.key); }}>
+        {url ? <img src={url} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain pointer-events-none" />
+          : <span className="absolute inset-0 flex items-center justify-center text-faint text-[11px]">Loading…</span>}
+        <button type="button" aria-label={`Add ${p.label} at the playhead`} title={`Add ${p.label} at the playhead`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); addTemplatePreset(p.key); }}
+          className="absolute right-2 bottom-2 w-8 h-8 rounded-md bg-mint text-bg flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shadow-lg">
+          <Icons.Plus size={16} strokeWidth={2.6} />
+        </button>
+      </div>
+      <span className="text-xs text-muted truncate" title={p.label}>{p.label}</span>
+    </div>
+  );
+}
+
+/** Floating preview that follows the pointer while a template is dragged. */
+function TemplateDragGhost() {
+  const { item, x, y } = useTemplateDrag();
+  if (!item) return null;
+  return (
+    <div aria-hidden="true" className="fixed z-[100] pointer-events-none w-20 h-20 rounded-lg bg-[#1a1a1f] border border-mint shadow-2xl overflow-hidden" style={{ left: x - 40, top: y - 40 }}>
+      {item.thumb && <img src={item.thumb} alt="" className="w-full h-full object-contain" />}
+    </div>
+  );
 }
 
 export function TemplatesSection() {
   return (
-    <Section title="Text templates" hint="Click to add at the playhead, or drag onto the timeline. Each template is its own text layer.">
-      <div className="grid grid-cols-3 gap-2">
-        {TEMPLATES.map((t) => (
-          <button key={t.id} type="button" draggable onDragStart={(e) => { e.dataTransfer.setData(TEMPLATE_DND, t.id); e.dataTransfer.effectAllowed = 'copy'; }}
-            onClick={() => addTemplate(t.id)} title={`Add ${t.label}`}
-            className="flex flex-col gap-1 items-stretch text-[11px] text-muted hover:text-ink">
-            <span className="aspect-[9/16] rounded-md overflow-hidden checker ring-1 ring-line2 hover:ring-mint">
-              <TemplateThumb id={t.id} />
-            </span>
-            <span className="truncate">{t.label}</span>
-          </button>
-        ))}
-      </div>
-    </Section>
+    <div className="flex flex-col gap-4">
+      {TEMPLATE_GROUPS.map((g) => (
+        <section key={g} className="flex flex-col gap-2">
+          <h3 className="sec-head">{g}</h3>
+          <div className="grid grid-cols-2 gap-2">
+            {TEXT_TEMPLATE_PRESETS.filter((p) => p.group === g).map((p) => <TemplateTile key={p.key} p={p} />)}
+          </div>
+        </section>
+      ))}
+      <TemplateDragGhost />
+    </div>
   );
 }
 
@@ -348,10 +375,10 @@ export function SoundsPanel() {
           {pack.map((s) => (
             <li key={s.id} draggable onDragStart={(e) => e.dataTransfer.setData(SFX_DND, `${s.id}|${s.duration}`)}
               className="flex items-center gap-2 h-9 px-2 rounded-md bg-raised hover:bg-hover cursor-grab">
-              <button type="button" aria-label={`Play ${s.label}`} onClick={() => play(s)} className="btn-icon w-7 h-7 rounded-full"><Icons.Play size={13} /></button>
+              <button type="button" aria-label={`Play ${s.label}`} title={`Play ${s.label}`} onClick={() => play(s)} className="btn-icon w-8 h-8 shrink-0"><Icons.Play size={13} /></button>
               <span className="flex-1 text-[13px]">{s.label}</span>
               <span className="text-faint text-[11px] tabular-nums">{s.duration.toFixed(2)} s</span>
-              <button type="button" aria-label={`Add ${s.label} at the playhead`} onClick={() => addAt(s)} className="btn-icon w-7 h-7 rounded-md text-mint"><Icons.Plus size={14} /></button>
+              <button type="button" aria-label={`Add ${s.label} at the playhead`} title={`Add ${s.label} at the playhead`} onClick={() => addAt(s)} className="btn-icon w-8 h-8 shrink-0 text-mint"><Icons.Plus size={14} /></button>
             </li>
           ))}
         </ul>

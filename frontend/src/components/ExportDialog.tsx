@@ -13,7 +13,7 @@ import { captionTextStyle } from './CaptionOverlay';
 import { Check, Dialog, Icons, ProgressBar, Segmented } from './ui';
 
 type Res = '720p' | '1080p' | '4K';
-const DIMS: Record<Ratio, Record<Res, [number, number]>> = {
+export const DIMS: Record<Ratio, Record<Res, [number, number]>> = {
   '16:9': { '720p': [1280, 720], '1080p': [1920, 1080], '4K': [3840, 2160] },
   '9:16': { '720p': [720, 1280], '1080p': [1080, 1920], '4K': [2160, 3840] },
   '1:1': { '720p': [720, 720], '1080p': [1080, 1080], '4K': [2160, 2160] },

@@ -11,7 +11,7 @@ import { formatShort } from '../lib/time';
 import type { Animation, CaptionStyle } from '../types';
 import { captionTextStyle } from './CaptionOverlay';
 import PremiumStyles from './PremiumStyles';
-import { Icons } from './ui';
+import { FitBox, Icons } from './ui';
 
 function useSelectedCaption() {
   const selection = useEditor((s) => s.selection);
@@ -65,17 +65,19 @@ export function StylesPanel() {
         {shown.map(([name, p]) => {
           const on = cap?.style.preset === name;
           return (
-            <div key={name} className="relative group">
+            <div key={name} className="relative group flex flex-col gap-1 min-w-0">
               <button type="button" onClick={() => applyOne(name, p)} onContextMenu={(e) => openMenu(name, e)}
                 title={`${name}${defaults.preset === name ? ' (default)' : ''}: click to apply, right-click for more`}
-                className={`w-full h-[72px] rounded-lg checker flex flex-col items-center justify-center overflow-hidden ${on ? 'ring-2 ring-mint' : 'hover:ring-1 hover:ring-[#3a3a42]'}`}>
-                <span style={{ ...captionTextStyle({ id: '', text: '', start: 0, end: 1, x: 0, y: 0, maxWidth: 1, script: 'tanglish', style: p }, 0.3), whiteSpace: 'nowrap' }}>
-                  Naan <span style={{ background: p.highlightColor, color: '#0e0e11', textShadow: 'none', borderRadius: '0.16em', padding: '0 0.15em' }}>work</span>
-                </span>
+                className={`w-full h-[72px] rounded-lg bg-[#1a1a1f] border overflow-hidden ${on ? 'border-mint' : 'border-line hover:border-line3'}`}>
+                <FitBox pad={10}>
+                  <span style={{ ...captionTextStyle({ id: '', text: '', start: 0, end: 1, x: 0, y: 0, maxWidth: 1, script: 'tanglish', style: p }, 0.3), whiteSpace: 'nowrap' }}>
+                    Naan <span style={{ background: p.highlightColor, color: '#0e0e11', textShadow: 'none', borderRadius: '0.16em', padding: '0 0.15em' }}>work</span>
+                  </span>
+                </FitBox>
               </button>
-              <span className="pointer-events-none absolute left-1.5 bottom-1 text-[10px] text-white/90 bg-black/50 px-1 rounded">{name}{defaults.preset === name ? ' ★' : ''}</span>
-              <button type="button" aria-label={`More options for ${name}`} onClick={(e) => openMenu(name, e)}
-                className="absolute right-1 top-1 w-6 h-6 rounded bg-black/50 text-white opacity-0 group-hover:opacity-100 focus:opacity-100 flex items-center justify-center text-sm leading-none">⋯</button>
+              <span className="text-xs text-muted truncate" title={name}>{name}{defaults.preset === name ? ' ★' : ''}</span>
+              <button type="button" aria-label={`More options for ${name}`} title={`More options for ${name}`} onClick={(e) => openMenu(name, e)}
+                className="absolute right-1 top-1 w-8 h-8 rounded-md bg-black/60 text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 flex items-center justify-center text-sm leading-none">⋯</button>
             </div>
           );
         })}

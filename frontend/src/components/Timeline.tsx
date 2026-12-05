@@ -24,6 +24,8 @@ const MIN_ZOOM = 4;
 const MAX_ZOOM = 300;
 import { EFFECT_DND, hasType, MEDIA_DND, TRANSITION_DND } from '../lib/dnd';
 import { setMediaDropHandler, useMediaDrag } from '../lib/mediaDrag';
+import { setTemplateDropHandler, useTemplateDrag } from '../lib/templateDrag';
+import { addTemplatePreset } from './StoryPanels';
 import { addOverlayMedia } from '../lib/layerOps';
 import type { EffectType, TransitionType } from '../../../shared/layers.ts';
 import { LayerRow, LayerTrackHead, MainTransitions, NewOverlayZone, ROW_H, ROW_H_COMPACT, RulerMarkers } from './LayerRows';
@@ -321,6 +323,23 @@ export default function Timeline() {
     return () => setMediaDropHandler(null);
   });
 
+  // Pointer-based drop of text templates from the Text tab.
+  const tplDrag = useTemplateDrag((d) => d.item);
+  useEffect(() => {
+    setTemplateDropHandler((key, x, y) => {
+      const sc = scrollRef.current;
+      if (!sc) return false;
+      const r = sc.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return false;
+      const row = document.elementsFromPoint(x, y).find((el) => el.getAttribute('data-kind') === 'text');
+      const trackId = row?.getAttribute('data-layer-row') ?? undefined;
+      if (trackId && project.layerTracks?.find((tr) => tr.id === trackId)?.locked) return false;
+      addTemplatePreset(key, Math.max(0, timeAt(x)), trackId);
+      return true;
+    });
+    return () => setTemplateDropHandler(null);
+  });
+
   // Ruler ticks.
   const tickStep = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300].find((s) => s * zoom >= 70) ?? 600;
   const ticks: number[] = [];
@@ -361,13 +380,13 @@ export default function Timeline() {
         <button type="button" aria-label="Add caption at playhead" title="Add caption at playhead (C)" onClick={() => addCaptionAtPlayhead()} className={tb}><Icons.Text size={15} /></button>
         <div className="flex-1" />
         <button type="button" aria-pressed={snap} onClick={() => set({ snap: !snap })} title="Snap to playhead and edges"
-          className={`h-7 px-2.5 rounded-md font-semibold ${snap ? 'bg-sel text-mint' : 'text-muted hover:text-ink'}`}>Snap</button>
+          className={`h-8 px-2.5 rounded-md font-semibold ${snap ? 'bg-sel text-mint' : 'text-muted hover:text-ink'}`}>Snap</button>
         <label className="flex items-center gap-1.5 ml-2"><span className="sr-only">Timeline zoom</span>
-          <button type="button" aria-label="Zoom out" className={tb} onClick={() => set({ zoom: Math.max(MIN_ZOOM, zoom / 1.3) })}>−</button>
+          <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+wheel)" className={tb} onClick={() => set({ zoom: Math.max(MIN_ZOOM, zoom / 1.3) })}>−</button>
           <input type="range" min={MIN_ZOOM} max={MAX_ZOOM} value={zoom} onChange={(e) => set({ zoom: Number(e.target.value) })} className="w-24" />
-          <button type="button" aria-label="Zoom in" className={tb} onClick={() => set({ zoom: Math.min(MAX_ZOOM, zoom * 1.3) })}>+</button>
+          <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl+wheel)" className={tb} onClick={() => set({ zoom: Math.min(MAX_ZOOM, zoom * 1.3) })}>+</button>
         </label>
-        <button type="button" onClick={fitTimeline} title="Fit timeline (show the whole project)" className="h-7 px-2 rounded-md flex items-center gap-1 hover:bg-sel text-ink"><Icons.Fit size={14} />Fit</button>
+        <button type="button" onClick={fitTimeline} title="Fit timeline (show the whole project)" className="h-8 px-2 rounded-md flex items-center gap-1 hover:bg-sel text-ink"><Icons.Fit size={14} />Fit</button>
         <input ref={fileRef} type="file" multiple accept="video/*,image/*,audio/*,.mp4,.mov,.mkv,.webm,.gif,.webp,.png,.jpg,.jpeg" className="sr-only" tabIndex={-1} aria-hidden="true"
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; void importFiles(f, overlayPick.current ? 'overlay' : 'video-end', previewQuality); overlayPick.current = false; }} />
         <input ref={musicRef} type="file" multiple accept="audio/*" className="sr-only" tabIndex={-1} aria-hidden="true"
@@ -410,6 +429,11 @@ export default function Timeline() {
                   Drop here to add as overlay (drop on a track to use it, or in empty space for a new track)
                 </div>
               )}
+              {tplDrag && (
+                <div aria-hidden="true" className="absolute -inset-x-3 -inset-y-0.5 z-20 pointer-events-none rounded-md border-2 border-dashed border-mint bg-mint/10 flex items-center justify-center text-mint text-xs font-semibold">
+                  Drop to add “{tplDrag.label}” here
+                </div>
+              )}
             {textTracks.map((t) => <LayerRow key={t.id} track={t} h={LROW.text} zoom={zoom} timeAt={timeAt} snapT={snapT} />)}
 
             {/* Captions track */}
@@ -424,13 +448,8 @@ export default function Timeline() {
                     title={`${formatShort(c.start)} – ${formatShort(c.end)}: ${c.text.replace(/\n/g, ' ')}`}
                     className={`absolute rounded-md text-[11px] flex items-center overflow-hidden whitespace-nowrap bg-capblock text-[#fbe3ec] ${on ? 'ring-2 ring-mint z-10' : ''} ${flags('captions').locked ? 'cursor-default' : 'cursor-grab'}`}
                     style={{ left: c.start * zoom, width: Math.max(4, (c.end - c.start) * zoom - 2), height: capH }}>
-                    {(c.end - c.start) * zoom < 40 ? (
-                      <Icons.Text size={11} className="mx-auto shrink-0 opacity-80" />
-                    ) : (
-                      <>
-                        <Icons.Text size={11} className="ml-1.5 shrink-0 opacity-70" />
-                        <span className="px-1.5 truncate pointer-events-none">{c.text.replace(/\n/g, ' ')}</span>
-                      </>
+                    {(c.end - c.start) * zoom > 60 && (
+                      <span className="px-2 truncate pointer-events-none">{c.text.replace(/\n/g, ' ')}</span>
                     )}
                     {!flags('captions').locked && (
                       <>
@@ -447,7 +466,7 @@ export default function Timeline() {
               {previewCaptions.map((c) => (
                 <div key={`p-${c.id}`} aria-hidden="true" className="absolute rounded-md border border-dashed border-mint/60 bg-capblock/50 text-[11px] text-[#fbe3ec]/80 flex items-center overflow-hidden whitespace-nowrap pointer-events-none"
                   style={{ left: c.start * zoom, width: Math.max(4, (c.end - c.start) * zoom - 2), height: capH }}>
-                  <span className="px-1.5 truncate">{c.text.replace(/\n/g, ' ')}</span>
+                  {(c.end - c.start) * zoom > 60 && <span className="px-2 truncate">{c.text.replace(/\n/g, ' ')}</span>}
                 </div>
               ))}
             </div>
@@ -535,11 +554,12 @@ function TrackHead({ h, icon, name, f, onToggle, canMute, canHide = true }: {
   h: number; icon: ReactNode; name: string; f: TrackFlags; onToggle: (k: keyof TrackFlags) => void; canMute: boolean; canHide?: boolean;
 }) {
   // Icons show on hover/focus; an active state (locked/hidden/muted) always shows.
-  const btn = (on: boolean) => `w-5 h-5 rounded flex items-center justify-center ${on ? 'text-mint' : 'text-faint hover:text-ink opacity-0 group-hover:opacity-100 focus:opacity-100'}`;
+  // Inactive toggles take no space until hover/focus, so the track name is never cut.
+  const btn = (on: boolean) => `w-6 h-6 shrink-0 rounded items-center justify-center ${on ? 'flex text-mint' : 'hidden group-hover:flex group-focus-within:flex text-faint hover:text-ink'}`;
   return (
-    <div className="group flex items-center gap-1.5 pl-2.5 pr-1.5 text-muted shrink-0 hover:bg-[#1a1a1f]" style={{ height: h }}>
+    <div className="group flex items-center gap-1 pl-3 pr-1 text-muted shrink-0 hover:bg-[#1a1a1f]" style={{ height: h }}>
       <span className="text-ink shrink-0" aria-hidden="true">{icon}</span>
-      <span className="flex-1 whitespace-nowrap text-xs text-ink">{name}</span>
+      <span className="flex-1 min-w-0 truncate text-xs text-ink" title={name}>{name}</span>
       <button type="button" aria-label={`${f.locked ? 'Unlock' : 'Lock'} ${name} track`} aria-pressed={!!f.locked} title={f.locked ? 'Unlock track' : 'Lock track'} onClick={() => onToggle('locked')} className={btn(!!f.locked)}>
         {f.locked ? <Icons.Lock size={12} /> : <Icons.Unlock size={12} />}
       </button>
