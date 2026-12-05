@@ -323,9 +323,21 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
         }
       }
       // Shadows.
+      const fullShadow = p.upcomingShadowFull && !spoken && alpha > 0;
       for (const s of p.shadows ?? []) {
         ctx.shadowColor = s.color;
         ctx.shadowBlur = s.blur * w.size;
+        if (fullShadow) {
+          // Dimmed text, full-strength shadow: draw the glyph far off-screen so only its shadow lands here, at the caption's own alpha.
+          const OFF = 20000;
+          ctx.globalAlpha = exitAlpha;
+          ctx.shadowOffsetX = s.x * w.size + OFF;
+          ctx.shadowOffsetY = s.y * w.size;
+          ctx.fillStyle = s.color;
+          ctx.fillText(w.text, w.x - OFF, w.baseline);
+          ctx.globalAlpha = exitAlpha * alpha;
+          continue;
+        }
         ctx.shadowOffsetX = s.x * w.size;
         ctx.shadowOffsetY = s.y * w.size;
         ctx.fillStyle = s.blur === 0 ? s.color : fill;

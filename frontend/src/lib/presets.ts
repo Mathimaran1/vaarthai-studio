@@ -54,9 +54,9 @@ export const BUILTIN_PRESETS: Record<string, CaptionStyle> = {
   Comic: make('Comic', { font: 'Bangers', size: 90, color: '#ffffff', highlightColor: '#ffd23f', strokeWidth: 6, animation: 'bounce', lineSpacing: 1.05 }),
   Bubble: make('Bubble', { font: 'Luckiest Guy', size: 82, color: '#ffd23f', highlightColor: '#ff6fae', strokeWidth: 7, animation: 'pop' }),
   Candy: make('Candy', { font: 'Lilita One', size: 84, color: '#ffffff', highlightColor: '#ffd23f', stroke: '#7c3aed', strokeWidth: 7, animation: 'bounce' }),
-  Glow: make('Glow', { font: 'Righteous', size: 82, color: '#ffffff', highlightColor: '#3ee0b5', stroke: '#000000', strokeWidth: 2, glow: 22, glowColor: '#3ee0b5', animation: 'fade', animLoop: 'pulse' }),
+  Glow: make('Glow', { font: 'Archivo Black', size: 80, color: '#ffffff', highlightColor: '#3ee0b5', stroke: '#000000', strokeWidth: 2, glow: 36, glowColor: '#3ee0b5', animation: 'fade', animLoop: 'pulse' }),
   Marker: make('Marker', { font: 'Permanent Marker', size: 93, color: '#ffffff', highlightColor: '#ff8a3d', strokeWidth: 5, animation: 'fade' }),
-  Script: make('Script', { font: 'Pacifico', size: 84, color: '#ffffff', highlightColor: '#ff6fae', stroke: '#1a0f14', strokeWidth: 3, animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
+  Script: make('Script', { font: 'Kaushan Script', size: 88, color: '#ffffff', highlightColor: '#ff6fae', stroke: '#1a0f14', strokeWidth: 3, animation: 'fade', wordHighlight: false, lineSpacing: 1.3 }),
   // Clean
   Clean: make('Clean', { font: 'Inter', size: 84, color: '#ffffff', highlightColor: '#5aa9ff', strokeWidth: 3, animation: 'none' }),
   'Soft Box': make('Soft Box', { font: 'Inter', size: 75, color: '#111111', highlightColor: '#3ee0b5', strokeWidth: 0, bg: '#ffffffe6', animation: 'fade', wordHighlight: false, lineSpacing: 1.25 }),
@@ -68,7 +68,7 @@ export const BUILTIN_PRESETS: Record<string, CaptionStyle> = {
 };
 
 /** Near-duplicates: still render (old projects use them) but are hidden from the Styles gallery. */
-export const DEPRECATED_PRESETS = new Set(['Rounded', 'Smooth', 'Chunky', 'Label']);
+export const DEPRECATED_PRESETS = new Set(['Rounded', 'Smooth', 'Chunky', 'Label', 'Tall', 'Punch']);
 
 export const PRESET_TAGS: Record<string, PresetTag[]> = {
   Bold: ['Popular', 'Bold'], Pop: ['Popular', 'Bold'], Box: ['Popular', 'Boxed'], Punch: ['Popular', 'Bold'], Headline: ['Popular', 'Boxed'],

@@ -271,7 +271,7 @@ def caption_events(cap: Caption, W: int, H: int) -> list[str]:
 def _glow_tags(st: CaptionStyle, fs: float) -> str:
     r = st.glow * fs / 64
     col, _ = _split_color(ass_color(st.glowColor or st.highlightColor))
-    return f"\\bord{r:.1f}\\3c{col}\\3a&H50&\\1a&HFF&\\shad0\\blur{r * 0.6:.1f}"
+    return f"\\bord{r:.1f}\\3c{col}\\3a&H18&\\1a&HFF&\\shad0\\blur{r * 0.6:.1f}"
 
 
 def _glow_lines(lines: list[list[str]], st: CaptionStyle, fs: float, visible_upto: Optional[int]) -> list[str]:

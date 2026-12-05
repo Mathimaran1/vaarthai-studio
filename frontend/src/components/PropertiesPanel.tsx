@@ -9,7 +9,7 @@ import { beginGesture, endGesture, undo, useProjectStore } from '../store/projec
 import { DEFAULT_ANIM_DUR, captionAnimFrame, revealCount, type AnimStyle } from '../../../shared/captionAnim.ts';
 import { allPresets, useSettings } from '../store/settingsStore';
 import { deleteSelection } from '../lib/editorActions';
-import { HIGHLIGHT_SWATCHES, TEXT_SWATCHES, applyPreset } from '../lib/presets';
+import { DEPRECATED_PRESETS, HIGHLIGHT_SWATCHES, TEXT_SWATCHES, applyPreset } from '../lib/presets';
 import FontPicker from './FontPicker';
 import { LayerProps, MainClipExtras, TransitionProps } from './LayerProps';
 import PremiumEditor from './PremiumEditor';
@@ -252,7 +252,7 @@ function TextTab({ cap }: { cap: Caption }) {
       <div className="flex flex-col gap-2 border-t border-line pt-3">
         <h3 className="sec-head">Style presets</h3>
         <div className="grid grid-cols-2 gap-2">
-          {Object.entries(presets).map(([name, p]) => (
+          {Object.entries(presets).filter(([name]) => !DEPRECATED_PRESETS.has(name) || name === cap.style.preset).map(([name, p]) => (
             <button key={name} type="button" aria-pressed={st.preset === name} onClick={() => updateCaption(cap.id, (c) => ({ ...c, style: applyPreset(c.style, p, name) }))}
               title={name}
               className={`h-9 rounded-md bg-field text-ink font-bold truncate px-2 ${st.preset === name ? 'ring-1 ring-mint' : ''}`}

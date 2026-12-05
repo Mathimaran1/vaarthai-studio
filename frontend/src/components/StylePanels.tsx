@@ -28,7 +28,7 @@ export function StylesPanel() {
   const [menu, setMenu] = useState<{ name: string; x: number; y: number } | null>(null);
   const [naming, setNaming] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof PRESET_FILTERS)[number]>('All');
-  const shown = Object.entries(presets).filter(([name]) => !DEPRECATED_PRESETS.has(name) || name in userPresets).filter(([name]) =>
+  const shown = Object.entries(presets).filter(([name]) => !DEPRECATED_PRESETS.has(name) || name in userPresets || name === cap?.style.preset).filter(([name]) =>
     filter === 'All' ? true : filter === 'Mine' ? name in userPresets : (PRESET_TAGS[name] || []).includes(filter));
 
   const applyOne = (name: string, p: CaptionStyle) => {

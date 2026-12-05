@@ -19,6 +19,7 @@ FONTS = {
     "LilitaOne-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/lilitaone/LilitaOne-Regular.ttf",
     "Righteous-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/righteous/Righteous-Regular.ttf",
     "Pacifico-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/pacifico/Pacifico-Regular.ttf",
+    "KaushanScript-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/kaushanscript/KaushanScript-Regular.ttf",
     "Oswald.ttf": "https://github.com/google/fonts/raw/main/ofl/oswald/Oswald%5Bwght%5D.ttf",
     "Rubik.ttf": "https://github.com/google/fonts/raw/main/ofl/rubik/Rubik%5Bwght%5D.ttf",
     # Tamil script fonts (also contain Latin, so Tanglish works too)

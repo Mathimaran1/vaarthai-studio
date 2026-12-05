@@ -38,7 +38,7 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
   const shad = ((st.shadow ?? 0) * fs) / 64;
   const glowR = ((st.glow ?? 0) * fs) / 64;
   const gc = st.glowColor || st.highlightColor;
-  const glow = glowR > 0 ? [`0 0 ${glowR * 0.5}px ${gc}`, `0 0 ${glowR}px ${gc}`, `0 0 ${glowR * 1.8}px ${gc}`] : [];
+  const glow = glowR > 0 ? [`0 0 ${glowR * 0.35}px ${gc}`, `0 0 ${glowR * 0.7}px ${gc}`, `0 0 ${glowR}px ${gc}`, `0 0 ${glowR * 1.6}px ${gc}`] : [];
   const shadows = [...glow, outlineShadow(bord, st.stroke), shad > 0 ? `${shad.toFixed(2)}px ${shad.toFixed(2)}px 0 rgba(0,0,0,0.5)` : 'none'].filter((s) => s !== 'none');
   return {
     // The file's own weight: no synthetic bold, so preview == export.

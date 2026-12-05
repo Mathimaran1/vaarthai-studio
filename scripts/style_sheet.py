@@ -30,7 +30,7 @@ WORDS = [("Naan", 0.2, 0.7), ("work", 0.7, 1.4), ("pannitten", 1.4, 2.1)]
 T_SAMPLE = 1.0  # "work" is the active word
 REAL = len(sys.argv) > 1
 COLS, TILE_W, GAP, LABEL_H = (3, 640, 12, 34) if REAL else (4, 440, 12, 34)
-OUT = ROOT / "docs" / "style-review" / ("sheet2.png" if REAL else "sheet.png")
+OUT = ROOT / "docs" / "style-review" / ("sheet3.png" if REAL else "sheet.png")
 CAP_Y = 0.62  # default caption height in a 9:16 project
 CROP_H = 460  # landscape band (of the 1280 px frame) kept around the caption
 

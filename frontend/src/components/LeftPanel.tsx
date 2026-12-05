@@ -7,7 +7,7 @@ import { useEditor, type LeftPanel as Tab, type MediaView } from '../store/edito
 import { allPresets, defaultCaptionStyle, useSettings } from '../store/settingsStore';
 import { addCaptionAtPlayhead } from '../lib/editorActions';
 import { useProjectStore } from '../store/projectStore';
-import { applyPreset } from '../lib/presets';
+import { DEPRECATED_PRESETS, applyPreset } from '../lib/presets';
 import CaptionsPanel, { CAPTION_VIEWS } from './CaptionsPanel';
 import { captionTextStyle } from './CaptionOverlay';
 import MediaPanel from './MediaPanel';
@@ -162,7 +162,7 @@ function TextPanel() {
       <section className="flex flex-col gap-2">
         <h3 className="sec-head">{selected ? 'Caption styles · apply to selected' : 'Caption styles'}</h3>
         <div className="grid grid-cols-2 gap-2">
-          {Object.entries(presets).map(([name, st]) => {
+          {Object.entries(presets).filter(([name]) => !DEPRECATED_PRESETS.has(name) || name === selected?.style.preset).map(([name, st]) => {
             const on = selected?.style.preset === name;
             return (
               <button key={name} type="button" aria-pressed={selected ? on : undefined} onClick={() => pick(name)}

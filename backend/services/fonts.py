@@ -32,6 +32,7 @@ FONTS: dict[str, tuple[str, int, bool]] = {
     "Righteous": ("Righteous-Regular.ttf", 400, False),
     "Permanent Marker": ("PermanentMarker-Regular.ttf", 400, False),
     "Pacifico": ("Pacifico-Regular.ttf", 400, False),
+    "Kaushan Script": ("KaushanScript-Regular.ttf", 400, False),
     "Mukta Malar": ("MuktaMalar-ExtraBold.ttf", 800, True),
     "Hind Madurai": ("HindMadurai-Bold.ttf", 700, True),
     "Baloo Thambi 2": ("BalooThambi2-ExtraBold.ttf", 800, True),

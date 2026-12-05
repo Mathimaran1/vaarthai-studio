@@ -23,6 +23,7 @@ export const CAPTION_FONTS: FontInfo[] = [
   { family: 'Righteous', file: 'Righteous-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
   { family: 'Permanent Marker', file: 'PermanentMarker-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
   { family: 'Pacifico', file: 'Pacifico-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
+  { family: 'Kaushan Script', file: 'KaushanScript-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
   { family: 'Inter', file: 'Inter-ExtraBold.ttf', weight: 800, tamil: false, group: 'Clean' },
   { family: 'Mukta Malar', file: 'MuktaMalar-ExtraBold.ttf', weight: 800, tamil: true, group: 'Rounded' },
   { family: 'Baloo Thambi 2', file: 'BalooThambi2-ExtraBold.ttf', weight: 800, tamil: true, group: 'Rounded' },
