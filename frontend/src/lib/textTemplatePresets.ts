@@ -29,6 +29,10 @@ export const TEXT_TEMPLATE_PRESETS: TextTemplatePreset[] = [
   { key: 'name-role', group: 'Lower thirds', label: 'Name & role', template: 'lowerthird', data: { handle: 'Your name', subtitle: 'Your role · City', logo: '' } },
   { key: 'endcard', group: 'Lower thirds', label: 'Follow end card', template: 'endcard', data: {} },
 
+  { key: 'name-tag', group: 'Lower thirds', label: 'Name tag', template: 'nametag', data: {} },
+  { key: 'call-card', group: 'Lower thirds', label: 'Incoming call', template: 'callcard', data: {} },
+  { key: 'logo-title', group: 'Titles', label: 'Logo title', template: 'appbadge', data: {} },
+
   { key: 'quote', group: 'Quotes', label: 'Quote stack', template: 'hook', data: { l1: 'They told me', l2: '“Your text”', l3: '— Your name' } },
   { key: 'quote-card', group: 'Quotes', label: 'Quote card', template: 'headline', data: {
     masthead: 'QUOTE', title: '“Your text”', subtitle: '— Your name', body: '', highlight: '', image: '',

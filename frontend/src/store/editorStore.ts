@@ -38,6 +38,8 @@ type EditorState = {
   panel: LeftPanel;
   captionsTab: CaptionsTab;
   mediaView: MediaView;
+  /** Styles tab view: a premium style group, 'Stacked' or 'Simple'. */
+  stylesView: string;
   propsTab: PropsTab;
   playerZoom: PlayerZoom;
   dragging: boolean; // a caption is being dragged on the video (shows safe zones)
@@ -90,6 +92,7 @@ export const useEditor = create<EditorState>()((set) => ({
   panel: 'captions',
   captionsTab: 'paste',
   mediaView: 'import',
+  stylesView: 'Classic',
   propsTab: 'text',
   playerZoom: 'fit',
   dragging: false,

@@ -23,6 +23,7 @@ function useSelectedCaption() {
 
 export function StylesPanel() {
   const cap = useSelectedCaption();
+  const view = useEditor((s) => s.stylesView);
   const update = useProjectStore((s) => s.update);
   const updateCaption = useProjectStore((s) => s.updateCaption);
   const { userPresets, deletePreset, defaults, setDefaults, savePreset } = useSettings();
@@ -56,9 +57,8 @@ export function StylesPanel() {
 
   return (
     <div className="p-3 flex flex-col gap-2">
-      <StackLooks />
-      <PremiumStyles />
-      <div className="flex items-baseline justify-between mt-3">
+      {view === 'Stacked' ? <StackLooks /> : view !== 'Simple' ? <PremiumStyles group={view} /> : <>
+      <div className="flex items-baseline justify-between">
         <h2 className="m-0 text-sm font-semibold">Simple styles</h2>
         <span className="text-faint text-xs">{cap ? 'Click to apply' : 'Select a caption'}</span>
       </div>
@@ -111,6 +111,7 @@ export function StylesPanel() {
           </form>
         ))}
       </div>
+      </>}
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }} />

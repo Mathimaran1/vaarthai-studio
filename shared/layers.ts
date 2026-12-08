@@ -45,7 +45,7 @@ export type TransitionType = 'dissolve' | 'flash' | 'lightleak' | 'zoomin' | 'zo
 export type Transition = { type: TransitionType; duration: number };
 export type Blend = 'normal' | 'multiply' | 'screen' | 'overlay' | 'lighten' | 'darken' | 'soft-light';
 
-export type TemplateId = 'hook' | 'bignum' | 'keyword' | 'lowerthird' | 'endcard' | 'headline';
+export type TemplateId = 'hook' | 'bignum' | 'keyword' | 'lowerthird' | 'endcard' | 'headline' | 'nametag' | 'callcard' | 'appbadge';
 
 type Base = {
   id: string;

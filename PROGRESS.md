@@ -180,3 +180,14 @@
 - Layouts > Motion: pick a motion applied with the layout (or to the selected layout clip); resize / corner keeps it.
 - Captions: 18 animated styles after the user's reference reels (typing, wave, rise, slide, bounce, big-word stacks, selection box, chat bubble); script/drip fonts not added.
 - Fonts added (Special Elite, Unbounded, Caveat, Nosifer, Patrick Hand) and 8 more reel styles; 'Jitter tape' now typewriter font.
+- Visibility: new caption styles got a dark edge and shadow (readable on white walls); heavier edge on small lines.
+- 'Show line by line' now keeps the big/small look, tag box and closest animation (ghost, underline, strike not carried).
+- Second reference reel: 18 more looks with existing fonts; script, display serif and slab fonts pending user OK; curvy arrow/starburst not built.
+- Added Great Vibes, Playfair Display, Russo One; tag looks now slanted Russo One (slant is lost after splitting into lines).
+- Third reference reel: 12 more looks (existing fonts); name tag, call slider, logo badges not built.
+- Added the drawings (guides, circle, burst, ribbon arrow, eyes) as caption styles and Name tag / Incoming call / Logo title templates.
+- Premium styles grid grouped into tabs; idle tiles no longer redraw every frame.
+- Browser pass: all 72 styles apply and draw, 3 templates work; long Tamil word in Hype now stays on screen; template field labels tidied.
+- Styles tab now has a sub-tab bar like Effects (groups, Stacked, Simple).
+- Jitter tape jitters again; Chat bubble types its text in.
+- Preview while playing no longer drops to 0.6x on small windows (long side up to 720 px).

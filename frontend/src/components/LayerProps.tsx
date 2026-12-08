@@ -93,6 +93,7 @@ const FIELD_LABELS: Record<string, string> = {
   l1: 'Line 1', l2: 'Line 2 (big)', l3: 'Line 3', number: 'Number', label: 'Label', word: 'Word', box: 'Box colour', text: 'Text colour',
   handle: 'Handle', subtitle: 'Subtitle', logo: 'Logo', cta: 'Button', bg: 'Background', button: 'Button colour', masthead: 'Masthead',
   title: 'Title', body: 'Body', highlight: 'Highlight', image: 'Image',
+  name: 'Name', flag: 'Flag or emoji', accent: 'Accent colour', status: 'Status', slide: 'Button text',
 };
 
 function TemplateFields({ layer }: { layer: Extract<Layer, { kind: 'text' }> }) {

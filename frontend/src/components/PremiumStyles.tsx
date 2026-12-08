@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { drawCaptions, type RenderCaption } from '../../../shared/captionRenderer.ts';
-import type { Preset } from '../../../shared/premiumPresets.ts';
+import { styleGroup, type Preset } from '../../../shared/premiumPresets.ts';
 import { loadPremiumFonts, newPresetId, premiumFontsLoaded } from '../lib/premium';
 import { isStacked, restyleCaptions, unstack, unstackNote } from '../lib/stackStyle';
 import { alphaBBox, drawContain, type Box } from '../lib/thumbFit';
@@ -43,8 +43,9 @@ function Tile({ preset, on, onClick, onMenu }: { preset: Preset; on: boolean; on
     const t0 = performance.now();
     let raf = 0;
     const draw = () => {
-      raf = requestAnimationFrame(draw);
-      if (!premiumFontsLoaded()) return;
+      // Idle tiles are drawn once; only a hovered tile (or one still waiting for fonts) keeps redrawing.
+      if (!premiumFontsLoaded()) { raf = requestAnimationFrame(draw); return; }
+      if (hover) raf = requestAnimationFrame(draw);
       if (!box) {
         octx.clearRect(0, 0, VW, VH);
         drawCaptions(octx, [cap], 1.6, VW, VH);
@@ -78,7 +79,7 @@ function Tile({ preset, on, onClick, onMenu }: { preset: Preset; on: boolean; on
   );
 }
 
-export default function PremiumStyles() {
+export default function PremiumStyles({ group }: { group: string }) {
   const selection = useEditor((s) => s.selection);
   const toast = useEditor((s) => s.toast);
   const set = useEditor((s) => s.set);
@@ -87,6 +88,8 @@ export default function PremiumStyles() {
   const updateCaption = useProjectStore((s) => s.updateCaption);
   const { userPremium, defaultPremium, setDefaultPremium, saveUserPremium, deleteUserPremium } = useSettings();
   const presets = allPremium(userPremium);
+  const mine = new Set(userPremium.map((p) => p.id));
+  const shown = presets.filter((p) => group === 'All' || (group === 'Mine' ? mine.has(p.id) : !mine.has(p.id) && styleGroup(p) === group));
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -130,11 +133,11 @@ export default function PremiumStyles() {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between">
-        <h3 className="m-0 text-[13px] font-semibold">Premium</h3>
+        <h3 className="m-0 text-[13px] font-semibold">{group === 'All' ? 'All styles' : group}</h3>
         <span className="text-faint text-xs">Hover to preview · same in export</span>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {presets.map((p) => (
+        {shown.map((p) => (
           <Tile key={p.id} preset={p} on={cap?.style.premium?.id === p.id} onClick={() => apply(p)} onMenu={(e) => openMenu(p.id, e)} />
         ))}
       </div>

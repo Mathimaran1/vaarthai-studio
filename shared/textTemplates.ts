@@ -54,6 +54,9 @@ export const TEMPLATES: TemplateDef[] = [
     body: 'Viewers watch most reels on mute. Clear captions keep them watching longer. Creators who post daily grow faster than those who post weekly.',
     highlight: 'Clear captions keep them watching longer.', image: '',
   } },
+  { id: 'nametag', label: 'Name tag', duration: 3, y: 0.3, defaults: { name: 'YOUR NAME', flag: '', accent: '#ffd60a', image: '' } },
+  { id: 'callcard', label: 'Incoming call', duration: 3.5, y: 0.7, defaults: { name: 'SPECIAL GUEST', status: 'is calling', slide: 'slide to answer' } },
+  { id: 'appbadge', label: 'Logo title', duration: 3, y: 0.3, defaults: { title: 'My Drive', subtitle: 'portfolio.', accent: '#ffe11f', image: '' } },
 ];
 export const templateDef = (id: TemplateId) => TEMPLATES.find((t) => t.id === id)!;
 
@@ -72,6 +75,9 @@ export function drawTemplate(ctx: Ctx, l: TextLayer, lt: number, dur: number, W:
     case 'lowerthird': lowerThird(ctx, d, lt, W, env); break;
     case 'endcard': endCard(ctx, d, lt, W, H); break;
     case 'headline': headline(ctx, d, lt, W, env); break;
+    case 'nametag': nameTag(ctx, d, lt, W, env); break;
+    case 'callcard': callCard(ctx, d, lt, W); break;
+    case 'appbadge': appBadge(ctx, d, lt, W, env); break;
   }
   ctx.restore();
 }
@@ -393,4 +399,111 @@ function headline(ctx: Ctx, d: Record<string, string>, lt: number, W: number, en
       wi++;
     }
   }
+}
+
+/** Cover-fit an image into a rounded square / circle centred on (0, cy). */
+function picture(ctx: Ctx, img: CanvasImageSource, cy: number, size: number, round: number) {
+  const iw = (img as unknown as { width: number }).width || 1;
+  const ih = (img as unknown as { height: number }).height || 1;
+  const s = Math.max(size / iw, size / ih);
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(-size / 2, cy - size / 2, size, size, round);
+  ctx.clip();
+  ctx.drawImage(img, (-iw * s) / 2, cy - (ih * s) / 2, iw * s, ih * s);
+  ctx.restore();
+}
+
+function glowText(ctx: Ctx, text: string, y: number, size: number, color: string) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.75)';
+  ctx.shadowBlur = size * 0.25;
+  ctx.shadowOffsetY = size * 0.05;
+  ctx.lineWidth = size * 0.07;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+  ctx.strokeText(text, 0, y);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, y);
+  ctx.restore();
+}
+
+function nameTag(ctx: Ctx, d: Record<string, string>, lt: number, W: number, env: TemplateEnv) {
+  const label = [d.name, d.flag].filter(Boolean).join('  ');
+  const size = fitSize(ctx, label, W * 0.085, 'Montserrat', 900, false, W * 0.86);
+  const face = W * 0.2;
+  const img = d.image ? env.image(d.image) : null;
+  if (img) popLine(ctx, lt, 0, -size - face / 2, () => picture(ctx, img, 0, face, face / 2));
+  popLine(ctx, lt, 0.1, 0, () => {
+    ctx.font = font(size, 'Montserrat', 900);
+    glowText(ctx, label, 0, size, '#ffffff');
+  });
+  popLine(ctx, lt, 0.28, size * 0.55 + Math.sin(lt * 7) * size * 0.08, () => {
+    ctx.fillStyle = d.accent || '#ffd60a';
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.35, -size * 0.2);
+    ctx.lineTo(size * 0.35, -size * 0.2);
+    ctx.lineTo(0, size * 0.25);
+    ctx.fill();
+  });
+}
+
+function callCard(ctx: Ctx, d: Record<string, string>, lt: number, W: number) {
+  const size = fitSize(ctx, d.name, W * 0.08, 'Anton', 400, false, W * 0.84);
+  popLine(ctx, lt, 0, -W * 0.09, () => {
+    ctx.font = font(size, 'Anton', 400);
+    glowText(ctx, d.name, 0, size, '#ffffff');
+  });
+  popLine(ctx, lt, 0.12, -W * 0.035, () => {
+    ctx.font = font(W * 0.034, 'Inter', 600);
+    glowText(ctx, `${d.status}${'.'.repeat(1 + (Math.floor(lt * 3) % 3))}`, 0, W * 0.034, '#ffffff');
+  });
+  popLine(ctx, lt, 0.22, W * 0.065, () => {
+    const w = W * 0.6;
+    const h = W * 0.13;
+    ctx.fillStyle = 'rgba(225,215,215,0.9)';
+    ctx.beginPath();
+    ctx.roundRect(-w / 2, -h / 2, w, h, h / 2);
+    ctx.fill();
+    // The button nudges to the right, as if inviting a swipe.
+    const x = -w / 2 + h / 2 + Math.max(0, Math.sin(lt * 4)) * h * 0.35;
+    ctx.fillStyle = '#2fc42f';
+    ctx.beginPath();
+    ctx.arc(x, 0, h * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = h * 0.1;
+    ctx.beginPath();
+    ctx.arc(h * 0.1, -h * 0.1, h * 0.22, Math.PI * 0.55, Math.PI * 0.95);
+    ctx.stroke();
+    ctx.restore();
+    ctx.font = font(h * 0.3, 'Inter', 500);
+    ctx.fillStyle = '#4a4448';
+    ctx.fillText(d.slide, h * 0.35, h * 0.1);
+  });
+}
+
+function appBadge(ctx: Ctx, d: Record<string, string>, lt: number, W: number, env: TemplateEnv) {
+  const s1 = fitSize(ctx, d.title, W * 0.085, 'Montserrat', 900, false, W * 0.72);
+  const s2 = fitSize(ctx, d.subtitle, W * 0.095, 'Playfair Display', 700, true, W * 0.8);
+  popLine(ctx, lt, 0, 0, () => {
+    ctx.font = font(s1, 'Montserrat', 900);
+    glowText(ctx, d.title, 0, s1, d.accent || '#ffe11f');
+  });
+  const img = d.image ? env.image(d.image) : null;
+  if (img) {
+    ctx.font = font(s1, 'Montserrat', 900);
+    const x = ctx.measureText(d.title).width / 2 + s1 * 0.2;
+    popLine(ctx, lt, 0.2, -s1 * 0.8, () => {
+      ctx.translate(x, 0);
+      picture(ctx, img, 0, s1 * 1.1, s1 * 0.22);
+    });
+  }
+  popLine(ctx, lt, 0.14, s2 * 0.95, () => {
+    ctx.font = font(s2, 'Playfair Display', 700, true);
+    glowText(ctx, d.subtitle, 0, s2, '#ffffff');
+  });
 }

@@ -14,6 +14,7 @@ import BackgroundPanel from './BackgroundPanel';
 import CaptionsPanel, { CAPTION_VIEWS } from './CaptionsPanel';
 import { captionTextStyle } from './CaptionOverlay';
 import MediaPanel from './MediaPanel';
+import { STYLE_GROUPS } from '../../../shared/premiumPresets.ts';
 import { AnimatePanel, AudioPanel, StylesPanel } from './StylePanels';
 import LooksPanel from './LooksPanel';
 import { BrollPanel, EffectsPanel, LayoutsPanel, SoundsPanel, TemplatesSection } from './StoryPanels';
@@ -38,7 +39,7 @@ export const GROUP_OF: Record<Panel, Group> = {
 };
 
 /** Pill views: [id, label, what a click sets]. */
-type View = [string, string, Partial<{ panel: Panel; mediaView: MediaView; captionsTab: string }>];
+type View = [string, string, Partial<{ panel: Panel; mediaView: MediaView; captionsTab: string; stylesView: string }>];
 const MEDIA_VIEWS: View[] = [
   ['import', 'Import', { panel: 'media', mediaView: 'import' }], ['videos', 'Videos', { panel: 'media', mediaView: 'videos' }],
   ['photos', 'Photos', { panel: 'media', mediaView: 'photos' }], ['broll', 'B-roll', { panel: 'media', mediaView: 'broll' }],
@@ -46,21 +47,27 @@ const MEDIA_VIEWS: View[] = [
 ];
 const EFFECT_VIEWS: View[] = [['filters', 'Filters', { panel: 'filters' }], ['transitions', 'Transitions', { panel: 'transitions' }], ['effects', 'Effects', { panel: 'effects' }], ['animate', 'Animate', { panel: 'animate' }], ['behind', 'Behind person', { panel: 'behind' }], ['background', 'Backdrop', { panel: 'background' }], ['looks', 'Looks', { panel: 'looks' }]];
 
+const STYLE_VIEWS: View[] = [...STYLE_GROUPS, 'All', 'Stacked', 'Simple'].map((g) => [g, g, { stylesView: g }]);
+
 /** Short pill labels (full name is the tooltip / accessible name). */
-const SHORT: Record<string, string> = { list: 'List', behind: 'Behind' };
+const SHORT: Record<string, string> = { list: 'List', behind: 'Behind', 'Tags & boxes': 'Tags', 'Script & serif': 'Script', 'Glow & motion': 'Glow' };
 
 export default function LeftPanel() {
   const panel = useEditor((s) => s.panel);
   const captionsTab = useEditor((s) => s.captionsTab);
   const mediaView = useEditor((s) => s.mediaView);
   const set = useEditor((s) => s.set);
+  const stylesView = useEditor((s) => s.stylesView);
+  const hasMine = useSettings((s) => s.userPremium.length > 0);
   const group = GROUP_OF[panel];
 
   const sub: { items: View[]; value: string } | null =
     group === 'captions' ? { items: CAPTION_VIEWS.map(([id, label]) => [id, label, { panel: 'captions', captionsTab: id }] as View), value: captionsTab }
       : group === 'media' ? { items: MEDIA_VIEWS, value: panel === 'sounds' ? 'sounds' : panel === 'audio' ? 'music' : mediaView }
         : group === 'effects' ? { items: EFFECT_VIEWS, value: panel }
+          : group === 'styles' ? { items: hasMine ? [['Mine', 'Mine', { stylesView: 'Mine' }] as View, ...STYLE_VIEWS] : STYLE_VIEWS, value: stylesView }
           : null;
+  const wraps = group === 'effects' || group === 'styles';
   const open = (g: Group) => {
     if (g === group) return;
     set({ panel: g === 'effects' ? 'filters' : g });
@@ -84,11 +91,11 @@ export default function LeftPanel() {
       </nav>
       {sub && (
         <div role="tablist" aria-label={`${group} views`} className="shrink-0 px-3 pt-3">
-          {/* Effects has many views: they wrap onto a second row. */}
-          <div className={`flex ${group === 'effects' ? 'flex-wrap' : ''} p-1 gap-1 rounded-lg bg-[#111114] border border-line`}>
+          {/* Effects and Styles have many views: they wrap onto more rows. */}
+          <div className={`flex ${wraps ? 'flex-wrap' : ''} p-1 gap-1 rounded-lg bg-[#111114] border border-line`}>
             {sub.items.map(([id, label, patch]) => (
               <button key={id} role="tab" type="button" aria-selected={sub.value === id} aria-label={label} title={label} onClick={() => set(patch as never)}
-                className={`${group === 'effects' ? 'shrink-0 px-2.5' : 'flex-1 min-w-0 px-1'} h-7 rounded-md text-xs truncate ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink'}`}>{SHORT[id] ?? label}</button>
+                className={`${wraps ? 'shrink-0 px-2.5' : 'flex-1 min-w-0 px-1'} h-7 rounded-md text-xs truncate ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink'}`}>{SHORT[id] ?? label}</button>
             ))}
           </div>
         </div>

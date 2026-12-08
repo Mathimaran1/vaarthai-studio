@@ -175,7 +175,10 @@ export function layoutCaption(ctx: Ctx, c: RenderCaption, W: number, H: number):
 
   let lines = build(1);
   const widest = Math.max(...lines.map(lineWidth));
-  if (widest > maxW) lines = build(maxW / widest); // shrink to fit; never cut a word
+  // A single long word must still fit once the spoken-word zoom and the outline are added.
+  const grown = Math.max(...lines.flat().map((t) => t.w * (p.active.scale ?? 1) + 2 * (p.stroke?.widthEm ?? 0) * t.size));
+  const over = Math.max(widest, grown);
+  if (over > maxW) lines = build(maxW / over); // shrink to fit; never cut a word
 
   const lineSizes = lines.map((l) => Math.max(...l.map((t) => t.size)));
   const heights = lineSizes.map((s) => s * LINE_HEIGHT);
@@ -299,6 +302,127 @@ function drawTag(ctx: Ctx, L: Layout, p: Preset, grow: number) {
   ctx.restore();
 }
 
+/** Dashed lines with + marks that open out from the middle to frame the text. */
+function drawGuides(ctx: Ctx, L: Layout, color: string, p: number, W: number, H: number) {
+  const s = L.size;
+  const midX = L.box.x + L.box.w / 2;
+  const midY = L.box.y + L.box.h / 2;
+  const hw = (L.box.w / 2 + s * 0.35) * p;
+  const hh = (L.box.h / 2 + s * 0.2) * p;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1, s * 0.025);
+  ctx.setLineDash([s * 0.14, s * 0.1]);
+  ctx.beginPath();
+  for (const y of [midY - hh, midY + hh]) { ctx.moveTo(Math.max(0, midX - hw - s * 1.2), y); ctx.lineTo(Math.min(W, midX + hw + s * 1.2), y); }
+  for (const x of [midX - hw, midX + hw]) { ctx.moveTo(x, Math.max(0, midY - hh - s)); ctx.lineTo(x, Math.min(H, midY + hh + s)); }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.lineWidth = Math.max(1, s * 0.05);
+  ctx.beginPath();
+  for (const [x, y] of [[midX - hw, midY + hh], [midX + hw, midY - hh]]) {
+    ctx.moveTo(x - s * 0.18, y); ctx.lineTo(x + s * 0.18, y);
+    ctx.moveTo(x, y - s * 0.18); ctx.lineTo(x, y + s * 0.18);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Hand-drawn oval around the last word. */
+function drawCircle(ctx: Ctx, L: Layout, color: string, p: number) {
+  const w = L.words[L.words.length - 1];
+  if (!w || p <= 0) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = w.size * 0.07;
+  ctx.beginPath();
+  ctx.ellipse(w.x + w.width / 2, w.baseline - w.size * 0.34, w.width / 2 + w.size * 0.28, w.size * 0.72, -0.04, -2.8, -2.8 + p * Math.PI * 2.12);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Short rays that shoot out around the text once. */
+function drawBurst(ctx: Ctx, L: Layout, color: string, p: number) {
+  if (p <= 0 || p >= 1) return;
+  const s = L.size;
+  const midX = L.box.x + L.box.w / 2;
+  const midY = L.box.y + L.box.h / 2;
+  ctx.save();
+  ctx.globalAlpha *= 1 - p * p;
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = s * 0.07;
+  ctx.beginPath();
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const rx = L.box.w / 2 + s * (0.2 + p * 0.8);
+    const ry = L.box.h / 2 + s * (0.1 + p * 0.8);
+    ctx.moveTo(midX + Math.cos(a) * rx, midY + Math.sin(a) * ry);
+    ctx.lineTo(midX + Math.cos(a) * (rx + s * 0.4), midY + Math.sin(a) * (ry + s * 0.4));
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Thick wavy ribbon that draws itself behind the text, with an arrow head. */
+function drawRibbon(ctx: Ctx, L: Layout, color: string, p: number, W: number) {
+  if (p <= 0) return;
+  const s = L.size;
+  const midY = L.box.y + L.box.h / 2;
+  const x0 = Math.max(s * 0.6, L.box.x - s);
+  const x1 = Math.min(W - s * 1.2, L.box.x + L.box.w + s * 0.6);
+  const at = (u: number) => ({ x: x0 + (x1 - x0) * u, y: midY + Math.sin(u * Math.PI * 2.2 - 1.4) * s * 1.5 });
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = s * 0.75;
+  ctx.beginPath();
+  const n = Math.max(1, Math.round(48 * p));
+  for (let i = 0; i <= n; i++) {
+    const q = at((i / 48));
+    if (i) ctx.lineTo(q.x, q.y);
+    else ctx.moveTo(q.x, q.y);
+  }
+  ctx.stroke();
+  const tip = at(n / 48);
+  const back = at((n - 1) / 48);
+  ctx.translate(tip.x, tip.y);
+  ctx.rotate(Math.atan2(tip.y - back.y, tip.x - back.x));
+  ctx.beginPath();
+  ctx.moveTo(s * 1.1, 0);
+  ctx.lineTo(0, -s * 0.8);
+  ctx.lineTo(0, s * 0.8);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Two looped eyes with crosses, above the right end of the text. */
+function drawEyes(ctx: Ctx, L: Layout, color: string, p: number) {
+  if (p <= 0) return;
+  const s = L.size;
+  const y = L.box.y - s * 0.38;
+  const x = L.box.x + L.box.w - s * 1.3;
+  ctx.save();
+  ctx.globalAlpha *= p;
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = s * 0.06;
+  for (const dx of [0, s * 0.8]) {
+    ctx.beginPath();
+    ctx.ellipse(x + dx, y, s * 0.52 * p, s * 0.3 * p, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    const k = s * 0.1;
+    ctx.moveTo(x + dx - k, y - k); ctx.lineTo(x + dx + k, y + k);
+    ctx.moveTo(x + dx + k, y - k); ctx.lineTo(x + dx - k, y + k);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 /** Hand-drawn underline or strike-through that draws itself from left to right. */
 function drawLine(ctx: Ctx, L: Layout, type: 'underline' | 'strike', color: string, p: number) {
   if (p <= 0) return;
@@ -308,7 +432,9 @@ function drawLine(ctx: Ctx, L: Layout, type: 'underline' | 'strike', color: stri
   ctx.strokeStyle = color;
   ctx.lineCap = 'round';
   ctx.lineWidth = s * (type === 'strike' ? 0.09 : 0.07);
-  for (const y of type === 'strike' ? rows : rows.slice(-1)) {
+  // Underline goes under the big words, not under a small line below them.
+  const main = L.words.filter((w) => !w.label).map((w) => w.baseline);
+  for (const y of type === 'strike' ? rows : [main.length ? Math.max(...main) : rows[rows.length - 1]]) {
     const row = L.words.filter((w) => w.baseline === y);
     const x0 = row[0].x - s * 0.1;
     const x1 = row[row.length - 1].x + row[row.length - 1].width + s * 0.1;
@@ -411,6 +537,8 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
     ctx.restore();
   }
 
+  if (p.mark?.type === 'guides') drawGuides(ctx, L, p.mark.color, easeOut(clamp((t - c.start) / 0.55)), W, H);
+  if (p.mark?.type === 'ribbon') drawRibbon(ctx, L, p.mark.color, easeOut(clamp((t - c.start) / 0.8)), W);
   if (p.mark?.type === 'select') drawSelect(ctx, L, p.mark.color, easeOut(clamp((t - c.start) / 0.35)));
   if (p.tag) drawTag(ctx, L, p, easeOut(clamp((t - c.start - 0.18) / 0.25)));
 
@@ -469,6 +597,7 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
     ctx.translate(cxw + dx, cyw + dy);
     ctx.scale(scale, scale);
     ctx.translate(-cxw, -cyw);
+    if (p.slant && !w.label) ctx.transform(1, 0, -p.slant, 1, p.slant * cyw, 0);
     ctx.font = fontString(w.size, w.family);
     ctx.letterSpacing = `${w.tracking}px`;
     if (entranceBlur > 0.3) ctx.filter = `blur(${entranceBlur.toFixed(1)}px)`;
@@ -531,7 +660,8 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
         // Stroke under the fill.
         const stroke = w.keyword && p.keyword?.stroke ? p.keyword.stroke : p.stroke;
         if (stroke && stroke.widthEm > 0) {
-          ctx.lineWidth = stroke.widthEm * w.size * 2;
+          // Small lines need a heavier edge to survive on light backgrounds.
+          ctx.lineWidth = stroke.widthEm * w.size * (w.label ? 3.8 : 2);
           ctx.strokeStyle = stroke.color;
           ctx.strokeText(text, x, w.baseline);
         }
@@ -577,7 +707,12 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
     ctx.fillStyle = p.entrance.cursor;
     ctx.fillRect(caret.x + w.size * 0.08, w.baseline - w.size * ASCENT, Math.max(1, w.size * 0.07), w.size * (ASCENT + 0.12));
   }
-  if (p.mark && p.mark.type !== 'select') drawLine(ctx, L, p.mark.type, p.mark.color, easeOut(clamp((t - c.start - 0.35) / 0.4)));
+  const m = p.mark;
+  const late = easeOut(clamp((t - c.start - 0.35) / 0.4));
+  if (m?.type === 'underline' || m?.type === 'strike') drawLine(ctx, L, m.type, m.color, late);
+  if (m?.type === 'circle') drawCircle(ctx, L, m.color, late);
+  if (m?.type === 'burst') drawBurst(ctx, L, m.color, clamp((t - c.start - 0.15) / 0.5));
+  if (m?.type === 'eyes') drawEyes(ctx, L, m.color, late);
   ctx.restore();
 }
 

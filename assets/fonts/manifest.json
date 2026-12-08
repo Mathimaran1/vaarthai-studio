@@ -125,6 +125,26 @@
     "italic": false
   },
   {
+    "family": "VSP Great Vibes 400",
+    "file": "Great-Vibes-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Playfair Display 700",
+    "file": "Playfair-Display-700.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Playfair Display 700i",
+    "file": "Playfair-Display-700i.ttf",
+    "italic": true
+  },
+  {
+    "family": "VSP Russo One 400",
+    "file": "Russo-One-400.ttf",
+    "italic": false
+  },
+  {
     "family": "VSP Noto Sans Tamil 700",
     "file": "Noto-Sans-Tamil-700.ttf",
     "italic": false

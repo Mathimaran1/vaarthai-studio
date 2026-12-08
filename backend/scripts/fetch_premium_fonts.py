@@ -48,6 +48,10 @@ FONTS = [
     ("VSP Caveat 700", G + "ofl/caveat/Caveat%5Bwght%5D.ttf", 700, False),
     ("VSP Nosifer 400", G + "ofl/nosifer/Nosifer-Regular.ttf", None, False),
     ("VSP Patrick Hand 400", G + "ofl/patrickhand/PatrickHand-Regular.ttf", None, False),
+    ("VSP Great Vibes 400", G + "ofl/greatvibes/GreatVibes-Regular.ttf", None, False),
+    ("VSP Playfair Display 700", G + "ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf", 700, False),
+    ("VSP Playfair Display 700i", G + "ofl/playfairdisplay/PlayfairDisplay-Italic%5Bwght%5D.ttf", 700, True),
+    ("VSP Russo One 400", G + "ofl/russoone/RussoOne-Regular.ttf", None, False),
     ("VSP Noto Sans Tamil 700", G + "ofl/notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf", 700, False),
 ]
 

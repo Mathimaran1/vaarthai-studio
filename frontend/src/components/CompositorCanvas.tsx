@@ -47,9 +47,10 @@ export default function CompositorCanvas({ frameW, frameH }: { frameW: number; f
       }
       scene = { ...buildScene(p, ed.editingId, ed.pickKey), allLines: !ed.playing };
       pool.current.sync(p, scene, ed.time, ed.playing);
-      // Resolution: half while playing (smooth), full + device pixels when paused.
+      // Resolution: full device pixels when paused. While playing, cap the long side at 720 px to stay smooth,
+      // but never shrink a small preview (that made captions and video look mushy).
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const q = ed.playing ? 0.6 : dpr;
+      const q = ed.playing ? Math.min(dpr, Math.max(0.6, 720 / Math.max(frameW, frameH))) : dpr;
       const W = Math.max(2, Math.round(frameW * q));
       const H = Math.max(2, Math.round(frameH * q));
       if (canvas.width !== W || canvas.height !== H) {
