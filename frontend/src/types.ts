@@ -2,6 +2,8 @@
 
 import type { Preset } from '../../shared/premiumPresets.ts';
 import type { Effect, Layer, Marker, Track, Transition } from '../../shared/layers.ts';
+import type { CaptionLine, LineShadow, LineTiming } from '../../shared/stack.ts';
+export type { CaptionLine, LineShadow, LineTiming };
 export type { Effect, Layer, Marker, Track, Transition };
 
 export type Word = {
@@ -62,16 +64,44 @@ export type Caption = {
   words?: Word[];
   script: 'tanglish' | 'tamil';
   style: CaptionStyle;
+  /** One entry per text line (migrated from text + style). Kept in sync with `text`. */
+  lines?: CaptionLine[];
+  /** true = each line is drawn as its own layer (own font / size / position) by the canvas renderer. */
+  stacked?: boolean;
+  /** true = the line breaks in `text` were written by the user (time block, " / ", "|", SRT): looks keep them and
+   *  the caption's times; never joined with neighbours. Line breaks made by a look are not manual. */
+  manualLines?: boolean;
+  /** Line entrance (Story looks: 0.1 s pop). */
+  lineIn?: import('../../shared/stack.ts').LineIn;
+  /** Big number beside the face for captions with digits (Story looks). */
+  numberPop?: CaptionLine;
+  /** Stacked captions: lines appear together (default) or one by one. */
+  lineTiming?: LineTiming;
 };
 
 export type Clip = {
   id: string; mediaId: string; trackStart: number; in: number; out: number;
   /** Storytelling extras (main track only): speed 0.25–4, effects, transition from the previous clip. */
   speed?: number; effects?: Effect[]; transitionIn?: Transition;
+  /** Set on the pieces of a speed ramp (they share one id); "Straighten" merges them back into one clip. */
+  ramp?: string;
+  /** Main track only: zoom / pan / offset of the picture (no frame = plain fit). */
+  frame?: ClipFrame;
+  /** Main track only: framing for parts of the clip (timeline s, sorted, non-overlapping); `frame` is the base. */
+  frames?: FrameRange[];
 };
-export type AudioClip = Clip & { volume: number };
+export type ClipFrame = { scale: number; panX: number; panY: number; x?: number; y?: number };
+/** `layerId`: range made from an overlay layer, kept in sync with its start/end. */
+export type FrameRange = { start: number; end: number; frame: ClipFrame; ease?: number; layerId?: string };
+export type AudioClip = Clip & {
+  volume: number; /** Duck under voice: music 12 dB quieter while the voice speaks. */ duck?: boolean;
+  /** Linear fade in / out at the clip's start / end (seconds, 0–10). */
+  fadeIn?: number; fadeOut?: number;
+};
 
 export type Ratio = '16:9' | '9:16' | '1:1';
+export type FaceZone = { x: number; y: number; w: number; h: number };
+export const DEFAULT_FACE_ZONE: FaceZone = { x: 0.2, y: 0.25, w: 0.6, h: 0.4 };
 
 export type MediaItem = {
   id: string;
@@ -109,8 +139,12 @@ export type Project = {
   layers?: Layer[];
   /** Extra tracks, in display order top → bottom (text tracks, overlays N..1, sound effects). */
   layerTracks?: Track[];
-  /** B-roll suggestion markers on the ruler. */
+  /** Timeline markers (B-roll ideas, sections, your own: press M). */
   markers?: Marker[];
+  /** Area of the speaker's face (0–1 of the frame). Recipes and looks keep text outside it. */
+  faceZone?: FaceZone;
+  /** Caption times estimated from the audio (shown as "check it"); shift = seconds applied by the shift slider. */
+  captionTiming?: { estimated: boolean; shift: number };
 };
 
 export type ProjectMeta = {

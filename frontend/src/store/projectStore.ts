@@ -9,12 +9,17 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { useStore } from 'zustand';
 import type { Caption, Project } from '../types';
+import { useEditor } from './editorStore';
 import { clampCaption, fixCaptionWords, videoDuration } from '../lib/projectOps';
+import { syncLines } from '../lib/stackOps';
+import { syncFrameRanges } from '../lib/frameRanges';
 
-/** Keep captions inside the video and their word timings fresh; keeps object identity when nothing changed. */
-const withFixedWords = (p: Project): Project => {
+/** Keep captions inside the video, their word timings fresh and text/lines in sync (old captions get `lines`);
+ * keeps object identity when nothing changed. */
+const withFixedWords = (p0: Project): Project => {
+  const p = syncFrameRanges(p0); // framed ranges follow their overlay layer
   const dur = videoDuration(p);
-  const caps = p.captions.map((c) => fixCaptionWords(clampCaption(c, dur)));
+  const caps = p.captions.map((c) => fixCaptionWords(clampCaption(syncLines(c, p.ratio), dur)));
   return caps.some((c, i) => c !== p.captions[i]) ? { ...p, captions: caps } : p;
 };
 
@@ -24,7 +29,8 @@ type ProjectState = {
   load: (p: Project | null) => void;
   /** Apply a change (recorded as one undo step unless a gesture is active). */
   update: (fn: (p: Project) => Project) => void;
-  updateCaption: (id: string, patch: Partial<Caption> | ((c: Caption) => Caption)) => void;
+  /** `group` = also apply to the other captions selected together with `id` (a plain object patch moves them by the same offset). */
+  updateCaption: (id: string, patch: Partial<Caption> | ((c: Caption) => Caption), group?: boolean) => void;
 };
 
 export const useProjectStore = create<ProjectState>()(
@@ -42,11 +48,26 @@ export const useProjectStore = create<ProjectState>()(
         if (next === p) return;
         set({ project: { ...withFixedWords(next), updatedAt: new Date().toISOString() } });
       },
-      updateCaption: (id, patch) =>
-        get().update((p) => ({
-          ...p,
-          captions: p.captions.map((c) => (c.id !== id ? c : typeof patch === 'function' ? patch(c) : { ...c, ...patch })),
-        })),
+      updateCaption: (id, patch, group = false) => {
+        const g = useEditor.getState().group;
+        const ids = group && g.length > 1 && g.includes(id) ? g : [id];
+        get().update((p) => {
+          const prim = p.captions.find((c) => c.id === id);
+          const dx = typeof patch === 'function' || !prim || patch.x === undefined ? 0 : patch.x - prim.x;
+          const dy = typeof patch === 'function' || !prim || patch.y === undefined ? 0 : patch.y - prim.y;
+          const clamp = (v: number) => Math.min(1, Math.max(0, +v.toFixed(4)));
+          return {
+            ...p,
+            captions: p.captions.map((c) => {
+              if (!ids.includes(c.id)) return c;
+              if (typeof patch === 'function') return patch(c);
+              if (c.id === id) return { ...c, ...patch };
+              const { x: _x, y: _y, ...rest } = patch; // others keep their own place and only shift by the same offset
+              return { ...c, ...rest, ...(patch.x !== undefined ? { x: clamp(c.x + dx) } : {}), ...(patch.y !== undefined ? { y: clamp(c.y + dy) } : {}) };
+            }),
+          };
+        });
+      },
     }),
     {
       limit: 200,

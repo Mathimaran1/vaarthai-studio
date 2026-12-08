@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import EphemeralBanner from '../components/EphemeralBanner';
 import ExportDialog from '../components/ExportDialog';
 import FindReplaceDialog from '../components/FindReplaceDialog';
 import Player from '../components/Player';
@@ -14,7 +15,7 @@ import TopBar from '../components/TopBar';
 import { Toasts } from '../components/ui';
 import { loadProject, saveProject } from '../lib/db';
 import {
-  addCaptionAtPlayhead, deleteSelection, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead,
+  addCaptionAtPlayhead, deleteKey, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead,
 } from '../lib/editorActions';
 import { fixOverlaps, overlappingIds, timelineDuration } from '../lib/projectOps';
 import { COMPACT_MAX_H } from '../lib/useViewport';
@@ -174,6 +175,11 @@ export default function Editor() {
     const onKey = (e: KeyboardEvent) => {
       const ed = useEditor.getState();
       const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'a' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target as HTMLElement)?.isContentEditable)) {
+        const ids = useProjectStore.getState().project?.captions.map((c) => c.id) ?? [];
+        if (ids.length) { e.preventDefault(); ed.selectGroup(ids); ed.set({ linesTogether: true }); } // Ctrl+A: every caption and every line in them, edited together
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         ed.set({ modal: 'find' });
@@ -213,7 +219,7 @@ export default function Editor() {
         case 'Delete':
         case 'Backspace':
           e.preventDefault();
-          deleteSelection();
+          deleteKey();
           break;
         case 'c':
         case 'C':
@@ -223,11 +229,11 @@ export default function Editor() {
         case 'ArrowRight':
         case 'ArrowUp':
         case 'ArrowDown': {
-          const step = 0.005;
+          // Nudge the selected caption / line / overlay by 1 px of the export frame (Shift = 10 px).
+          const step = e.shiftKey ? 10 : 1;
           const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]!;
-          if (ed.selection?.kind === 'caption') {
+          if ((ed.selection?.kind === 'caption' || ed.selection?.kind === 'layer') && nudgeSelected(d[0], d[1])) {
             e.preventDefault();
-            nudgeSelected(d[0], d[1]);
           } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             ed.seek(ed.time + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30));
@@ -236,6 +242,7 @@ export default function Editor() {
         }
         case 'Escape':
           ed.select(null);
+          ed.set({ linesTogether: false });
           break;
       }
     };
@@ -255,6 +262,7 @@ export default function Editor() {
 
   return (
     <div className="h-screen flex flex-col overflow-hidden">
+      <EphemeralBanner />
       <TopBar />
       {/* Top: 3 resizable columns like CapCut; bottom: timeline resized by dragging its top edge. */}
       <div className="flex-1 min-h-0 flex flex-col">

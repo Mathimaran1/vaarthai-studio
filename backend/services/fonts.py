@@ -37,7 +37,23 @@ FONTS: dict[str, tuple[str, int, bool]] = {
     "Hind Madurai": ("HindMadurai-Bold.ttf", 700, True),
     "Baloo Thambi 2": ("BalooThambi2-ExtraBold.ttf", 800, True),
     "Catamaran": ("Catamaran-ExtraBold.ttf", 800, True),
+    "Tinos": ("Tinos-Regular.ttf", 400, False),
+    "Tinos Italic": ("Tinos-Italic.ttf", 400, False),
+    "Gelasio": ("Gelasio-Regular.ttf", 400, False),
 }
+
+
+def _add_system_fonts() -> None:
+    """Times New Roman / Impact when installed (absolute path, read in place, never copied)."""
+    from services.system_fonts import found
+
+    sys_files = found()
+    for key, fam in (("Times New Roman 400", "Times New Roman"), ("Impact 400", "Impact")):
+        if key in sys_files:
+            FONTS[fam] = (sys_files[key], 400, False)
+
+
+_add_system_fonts()
 BUILTIN = set(FONTS)
 USER_REGISTRY = FONTS_DIR / "user-fonts.json"
 

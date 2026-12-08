@@ -1,1 +1,11 @@
-{"0": "Compositor Canvas Preview", "1": "Caption Fonts & Styles", "2": "Frontend API Client", "3": "Backend Data Models", "4": "Layer Operations", "5": "Backend App Configuration", "6": "Tanglish Conversion & LLM", "7": "Font Download Scripts", "8": "FFmpeg Media Processing", "9": "Background Job Runner", "10": "Timeline UI", "11": "Errors & Media Router", "12": "Caption Generation Router", "13": "Caption Overlay & Export", "14": "Editor Left Panel", "15": "Caption Editing Operations", "16": "Editor Shell & Actions", "17": "Job Cancellation & Whisper", "18": "Caption Timing Service", "19": "Premium Properties Editor", "20": "Frontend Dev Dependencies", "21": "Story Effects Panels", "22": "Layer Properties Panel", "23": "Captions Panel", "24": "Overlay Frame Rendering", "25": "Canvas Caption Renderer", "26": "Layer Track Rows", "27": "Font Picker & Registry", "28": "Playwright Overlay Checks", "29": "Editor Store & Handles", "30": "TypeScript Config", "31": "Root Package Scripts", "32": "Caption File Parsing", "33": "Dev Launcher Scripts", "34": "Premium Canvas Styles", "35": "Frontend Runtime Dependencies", "36": "Video Frame Composition", "37": "Render Package Config", "38": "System & Project Backups", "39": "Media Panel Layers", "40": "Premium Caption Presets", "41": "Time Formatting Utilities", "42": "Frontend NPM Scripts", "43": "Text Templates", "44": "Tailwind Config", "45": "PostCSS Config"}
+{
+  "7": "Font Download Scripts",
+  "14": "Editor Left Panel",
+  "20": "Frontend Dev Dependencies",
+  "22": "Layer Properties Panel",
+  "25": "Canvas Caption Renderer",
+  "30": "TypeScript Config",
+  "31": "Root Package Scripts",
+  "44": "Tailwind Config",
+  "45": "PostCSS Config"
+}

@@ -45,7 +45,7 @@ export default function CompositorCanvas({ frameW, frameH }: { frameW: number; f
         lastProject = p;
         pool.current.setMedia(p, useSettings.getState().previewQuality);
       }
-      scene = buildScene(p, ed.editingId, ed.pickKey);
+      scene = { ...buildScene(p, ed.editingId, ed.pickKey), allLines: !ed.playing };
       pool.current.sync(p, scene, ed.time, ed.playing);
       // Resolution: half while playing (smooth), full + device pixels when paused.
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -58,7 +58,7 @@ export default function CompositorCanvas({ frameW, frameH }: { frameW: number; f
         lastKey = '';
       }
       // While paused, redraw only when something changed (or media is still loading).
-      const key = `${ed.time}|${W}|${premiumFontsLoaded()}|${ed.editingId}|${ed.pickKey}`;
+      const key = `${ed.time}|${ed.playing}|${W}|${premiumFontsLoaded()}|${ed.editingId}|${ed.pickKey}`;
       if (!ed.playing && key === lastKey && p === lastProject && (performance.now() % 500) > 40) return;
       lastKey = key;
       drawFrame(canvas as unknown as CanvasLike, scene, ed.time, W, H, pool.current.env(makeCanvas));

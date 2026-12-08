@@ -1,0 +1,16 @@
+{
+  "name": "Story",
+  "frame": [1080, 1920],
+  "stack": { "maxLines": 3, "maxCharsPerLine": 22, "wordsPerStack": [3, 6], "align": "center", "topPercent": 7, "linePitchPx": 97, "maxWidthPercent": 90 },
+  "lines": [
+    { "role": "lead", "font": "Tinos Italic", "size": 104, "color": "#0D140D", "stroke": { "width": 1, "color": "#0D140D" }, "shadow": { "blur": 8, "offset": 6, "opacity": 0.75 }, "widthTargetPercent": 85 },
+    { "role": "emphasis", "font": "Anton", "size": 92, "caps": true, "color": "#E0230E", "stroke": { "width": 2, "color": "#E0230E" }, "letterSpacing": 2, "shadow": { "blur": 7, "offset": 5, "opacity": 0.78 }, "widthTargetPercent": 79 },
+    { "role": "tail", "font": "Tinos Regular", "size": 91, "color": "#FFFFFF", "shadow": { "blur": 8, "offset": 6, "opacity": 0.75 }, "widthTargetPercent": 30 }
+  ],
+  "variants": {
+    "whiteText": { "lines.lead.color": "#FFFFFF", "lines.lead.stroke.color": "#FFFFFF" },
+    "threeFamilies": { "lines.tail.font": "Gelasio Regular", "lines.tail.size": 83 }
+  },
+  "behaviour": { "linesAppear": "oneByOne", "lineIn": { "type": "pop", "duration": 0.1, "scaleFrom": 1.06 }, "replace": "instant", "outAnimation": "none" },
+  "numberPop": { "enabled": true, "font": "Anton", "size": 120, "color": "#E0230E", "shadow": { "blur": 7, "offset": 5, "opacity": 0.78 }, "position": "beside-face-outside-face-zone", "duration": "caption" }
+}

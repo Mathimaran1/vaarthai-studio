@@ -53,6 +53,7 @@ export const FONT_FILES: Record<string, string> = {
   'Tinos 400i': 'VSP Tinos 400i',
   'Tinos 700': 'VSP Tinos 700',
   'Tinos 700i': 'VSP Tinos 700i',
+  'Gelasio 400': 'VSP Gelasio 400',
 };
 export const TAMIL_FAMILY = 'VSP Noto Sans Tamil 700';
 export const PREMIUM_FONT_CHOICES = Object.keys(FONT_FILES);

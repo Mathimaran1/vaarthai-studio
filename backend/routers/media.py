@@ -5,6 +5,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 
 from config import (AUDIO_EXTS, CACHE_DIR, IMAGE_EXTS, MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS, PREVIEWS_DIR, SUPPORTED_TEXT,
                     UPLOADS_DIR, VIDEO_EXTS)
@@ -230,6 +231,8 @@ def _derived(src_meta: dict, path: Path, name: str, kind: str, job: Job, base: f
             "width": info["width"], "height": info["height"], "hasAudio": kind == "video" and info["hasAudio"],
             "previewReady": False, "previewHeight": src_meta.get("previewHeight", 540), "alpha": info["alpha"] or kind == "image",
             "codec": info["codec"], "derivedFrom": src_meta["id"], **extra}
+    if info.get("decodeArgs"):  # e.g. VP9 WebM keeps its alpha only with the libvpx decoder (preview copy + export)
+        meta["decodeArgs"] = info["decodeArgs"]
     media_store.save_meta(media_id, meta)
 
     class Sub:  # scales progress into [base, 1]; everything else goes to the real job (cancel, ffmpeg process)
@@ -259,6 +262,71 @@ def remove_bg(media_id: str, background: BackgroundTasks):
         return _derived(meta, dst, f"{stem} (no background).png", "image", job, 0.85)
 
     job = create_job("remove-bg")
+    background.add_task(run_job, job, work)
+    return {"jobId": job.id}
+
+
+class CutoutRequest(BaseModel):
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+    engine: str = "rvm"  # "rvm" = video matting (fast, steady edges); "u2net" = still-image model (slow, used if rvm is missing)
+    detailed: bool = True  # rvm: work at a higher internal size (keeps thin parts like a sleeve cuff; about 2x the time)
+    fast: bool = False   # u2net only: model on every 2nd frame (about 2x faster); masks in between are blended
+
+
+CUTOUT_MAX_SECONDS = 120
+
+
+@router.get("/{media_id}/subject")
+def subject(media_id: str):
+    """Where the person is in a video or photo (for auto-reframe): {x, y, top, bottom, x0, x1} as 0..1, or {"subject": null}."""
+    meta = media_store.load_meta(media_id)
+    src = media_store.decode_path(media_id)
+    if not meta or not src:
+        raise HTTPException(404, "Media not found")
+    if meta["kind"] == "audio":
+        raise FriendlyError("not_visual", "This file has no picture.")
+    found = anim.find_subject(src, float(meta.get("duration") or 0) if meta["kind"] == "video" else 0.0, meta.get("decodeArgs"))
+    return {"subject": found}
+
+
+@router.post("/{media_id}/cutout")
+def cutout(media_id: str, req: CutoutRequest, background: BackgroundTasks):
+    """Person cut-out (transparent video) of [start, end) of a video, at its full resolution and frame rate."""
+    meta = media_store.load_meta(media_id)
+    src = media_store.decode_path(media_id)
+    if not meta or not src:
+        raise HTTPException(404, "Media not found")
+    if meta["kind"] != "video":
+        raise FriendlyError("not_video", "Text behind person works on videos only.")
+    end = min(req.end, float(meta.get("duration") or req.end))
+    if end - req.start < 0.1:
+        raise FriendlyError("bad_range", "Pick a time range inside the video.")
+    if end - req.start > CUTOUT_MAX_SECONDS:
+        raise FriendlyError("too_long", f"Cut out at most {CUTOUT_MAX_SECONDS // 60} minutes at a time. Pick a shorter range.")
+
+    def work(job: Job) -> dict:
+        new_id = uuid.uuid4().hex[:12]
+        dst = UPLOADS_DIR / f"{new_id}.webm"
+        job.update(0.0, "Starting")
+        step = lambda p, step: job.update(p * 0.85, step)  # noqa: E731
+        matter = None
+        if req.engine == "rvm":
+            try:
+                matter = anim.VideoMatter(step, detailed=req.detailed)
+            except (FriendlyError, ImportError):
+                matter = None  # offline and no model yet: fall back to the slower model below
+        if matter is not None:
+            anim.cut_out_person(src, dst, req.start, end - req.start, meta["width"], meta["height"], meta.get("decodeArgs"),
+                                job, step, mask_fn=matter, clean=False)
+        else:
+            anim.cut_out_person(src, dst, req.start, end - req.start, meta["width"], meta["height"], meta.get("decodeArgs"),
+                                job, step, every=2 if req.fast else 1)
+        stem = Path(meta["name"]).stem
+        return _derived(meta, dst, f"{stem} (person {req.start:.1f}-{end:.1f}s).webm", "video", job, 0.85,
+                        cutoutOf=media_id, cutoutStart=round(req.start, 3))
+
+    job = create_job("cutout")
     background.add_task(run_job, job, work)
     return {"jobId": job.id}
 

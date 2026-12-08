@@ -33,7 +33,8 @@ def resolve_music_clips(clips: list[AudioClip]) -> list[dict]:
         path = media_store.source_path(c.mediaId)
         if not meta or not path or not meta.get("hasAudio"):
             continue
-        out.append({"path": path, "in": c.in_, "out": c.out, "trackStart": c.trackStart, "volume": c.volume})
+        out.append({"path": path, "in": c.in_, "out": c.out, "trackStart": c.trackStart, "volume": c.volume,
+                    "duck": c.duck, "fadeIn": c.fadeIn, "fadeOut": c.fadeOut})
     return out
 
 

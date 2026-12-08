@@ -1,0 +1,24 @@
+{
+  "_comment": "One-click stacked looks (Styles tab), same schema as story-captions.json. Every size is >= 60 px at 1080 wide; bundled free fonts only.",
+  "looks": [
+    { "id": "story", "label": "Story", "base": "story", "variant": null },
+    { "id": "story-white", "label": "Story (white text)", "base": "story", "variant": "whiteText", "hidden": true },
+    { "id": "story-3", "label": "Story (3 families)", "base": "story", "variant": "threeFamilies", "hidden": true },
+    { "id": "story-3-white", "label": "Story (3 families, white text)", "base": "story", "variant": ["whiteText", "threeFamilies"], "hidden": true },
+    { "id": "bold-yellow", "label": "Bold yellow", "base": "story", "variant": null, "lines": [
+      { "role": "lead", "font": "Montserrat 800", "size": 72, "color": "#FFFFFF", "stroke": { "width": 4, "color": "#000000" }, "shadow": { "blur": 10, "offset": 5, "opacity": 0.6 } },
+      { "role": "emphasis", "font": "Anton", "size": 96, "caps": true, "color": "#FFD60A", "stroke": { "width": 5, "color": "#000000" }, "letterSpacing": 1, "shadow": { "blur": 10, "offset": 6, "opacity": 0.6 } },
+      { "role": "tail", "font": "Montserrat 800", "size": 68, "color": "#FFFFFF", "stroke": { "width": 4, "color": "#000000" }, "shadow": { "blur": 10, "offset": 5, "opacity": 0.6 } }
+    ] },
+    { "id": "clean-white", "label": "Clean white", "base": "story", "variant": null, "lines": [
+      { "role": "lead", "font": "Inter 600", "size": 64, "color": "#FFFFFF", "shadow": { "blur": 12, "offset": 4, "opacity": 0.55 } },
+      { "role": "emphasis", "font": "Inter 700", "size": 80, "color": "#FFFFFF", "shadow": { "blur": 12, "offset": 4, "opacity": 0.55 } },
+      { "role": "tail", "font": "Inter 600", "size": 64, "color": "#FFFFFF", "shadow": { "blur": 12, "offset": 4, "opacity": 0.55 } }
+    ] },
+    { "id": "neon", "label": "Neon", "base": "story", "variant": null, "lines": [
+      { "role": "lead", "font": "Bebas Neue", "size": 84, "color": "#E6FFFB", "letterSpacing": 2, "shadow": { "blur": 18, "offset": 0, "opacity": 0.9, "color": "#00E5FF" } },
+      { "role": "emphasis", "font": "Bebas Neue", "size": 116, "caps": true, "color": "#FF4FD8", "letterSpacing": 3, "shadow": { "blur": 22, "offset": 0, "opacity": 0.95, "color": "#FF4FD8" } },
+      { "role": "tail", "font": "Bebas Neue", "size": 80, "color": "#E6FFFB", "letterSpacing": 2, "shadow": { "blur": 18, "offset": 0, "opacity": 0.9, "color": "#00E5FF" } }
+    ] }
+  ]
+}

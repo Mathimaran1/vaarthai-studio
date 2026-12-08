@@ -3,22 +3,27 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  EFFECTS, LAYOUTS, MOTION_PRESETS, TRANSITIONS,
-  type Edge, type EffectType, type LayoutId, type MediaLayer, type TemplateId, type TransitionType,
+  EFFECTS, GRADE_EFFECTS, newEffect, type Effect, MOTION_PRESETS, TRANSITIONS,
+  type EffectType, type MediaLayer, type TemplateId, type TransitionType,
 } from '../../../shared/layers.ts';
+import FxThumb, { sampleEffect } from './FxThumb';
+import { parseCube } from '../../../shared/grade.ts';
+import { FILTERS } from '../../../shared/filters.ts';
 import { presetByKey, templateThumb, TEMPLATE_GROUPS, TEXT_TEMPLATE_PRESETS, type TextTemplatePreset } from '../lib/textTemplatePresets';
 import { startTemplateDrag, templateJustDragged, useTemplateDrag } from '../lib/templateDrag';
 import { ApiError, listSfx, stockImport, stockSearch, stockStatus, suggestBroll, type SfxItem, type StockResult } from '../lib/api';
 import { EFFECT_DND, MEDIA_DND, SFX_DND, TRANSITION_DND } from '../lib/dnd';
 import { addImportedMedia } from '../lib/editorActions';
-import { addLayer, applyLayout, applyMotion, newAdjustLayer, newMediaLayer, newSfx, newTextLayer, pruneTracks } from '../lib/layerOps';
+import { addLayer, applyMotion, newAdjustLayer, newMediaLayer, newSfx, newTextLayer, pruneTracks } from '../lib/layerOps';
+import { addEffects, appliedItems, appliedKeysFor, removeFx, targetName, targetOf, type FxTarget } from '../lib/itemFx';
 import { clipAt, uid } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import { useEditor } from '../store/editorStore';
 import { getProject, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import type { MediaItem, Project } from '../types';
-import { Icons } from './ui';
+import type { Project } from '../types';
+import { Icons, PanelGroup } from './ui';
+import SliderField from './SliderField';
 
 const update = (fn: (p: Project) => Project) => useProjectStore.getState().update(fn);
 const ed = () => useEditor.getState();
@@ -38,13 +43,7 @@ function targetMediaLayer(p: Project): MediaLayer | undefined {
     .sort((a, b) => order.indexOf(a.trackId) - order.indexOf(b.trackId))[0];
 }
 
-const Section = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
-  <section className="flex flex-col gap-2">
-    <h3 className="m-0 text-[13px] font-semibold">{title}</h3>
-    {hint && <p className="m-0 -mt-1 text-faint text-[11px] leading-snug">{hint}</p>}
-    {children}
-  </section>
-);
+const Section = PanelGroup;
 
 // ---------------------------------------------------------------------------
 // Text templates
@@ -137,98 +136,7 @@ export function TemplatesSection() {
 // Layouts
 // ---------------------------------------------------------------------------
 
-function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
-  const wave = 'M0 35 Q 7.5 31 15 35 T 30 35 T 45 35 T 60 35';
-  const torn = 'M0 35 L6 33 L11 37 L17 34 L24 36 L30 33 L37 37 L43 34 L50 36 L56 33 L60 35';
-  const divider = (y: number) => edge === 'wave' ? <path d={wave} transform={`translate(0 ${y - 35})`} fill="none" stroke="#e3191b" strokeWidth="2" />
-    : edge === 'torn' ? <path d={torn} transform={`translate(0 ${y - 35})`} fill="none" stroke="#e3191b" strokeWidth="2" />
-      : <line x1="0" x2="60" y1={y} y2={y} stroke="#e3191b" strokeWidth="2" />;
-  const speaker = <rect x="0" y="0" width="60" height="106" fill="#3a3a44" />;
-  const broll = '#7fd1b9';
-  return (
-    <svg viewBox="0 0 60 106" className="w-full h-full" aria-hidden="true">
-      {speaker}
-      <circle cx="30" cy="68" r="10" fill="#5a5a66" /><rect x="18" y="80" width="24" height="26" rx="8" fill="#5a5a66" />
-      {id === 'full' && <rect width="60" height="106" fill={broll} />}
-      {id === 'split-top' && <><rect width="60" height="37" fill={broll} />{divider(37)}</>}
-      {id === 'split-bottom' && <><rect y="69" width="60" height="37" fill={broll} />{divider(69)}</>}
-      {id === 'side' && <rect width="30" height="106" fill={broll} />}
-      {id === 'pip-card' && <rect x="30" y="10" width="24" height="36" rx="4" fill={broll} stroke="#fff" strokeWidth="1.5" />}
-      {id === 'pip-circle' && <circle cx="42" cy="24" r="13" fill={broll} stroke="#fff" strokeWidth="1.5" />}
-    </svg>
-  );
-}
-
-export function LayoutsPanel() {
-  const project = useProjectStore((s) => s.project)!;
-  useEditor((s) => s.selection);
-  useEditor((s) => s.time);
-  const [edge, setEdge] = useState<Edge['type']>('wave');
-  const [color, setColor] = useState('#e3191b');
-  const [picking, setPicking] = useState<LayoutId | null>(null);
-  const target = targetMediaLayer(project);
-  const visual = project.media.filter((m) => m.kind !== 'audio');
-
-  const apply = (id: LayoutId) => {
-    const p = getProject()!;
-    const l = targetMediaLayer(p);
-    if (l) {
-      update((q) => ({ ...q, layers: (q.layers ?? []).map((x) => (x.id === l.id ? applyLayout(x as MediaLayer, id, edge, color) : x)) }));
-      ed().select({ kind: 'layer', id: l.id });
-    } else setPicking(id);
-  };
-  const addWith = (m: MediaItem, id: LayoutId) => {
-    const l = applyLayout(newMediaLayer(m, ed().time), id, edge, color);
-    update((p) => addLayer(p, l, 'overlay'));
-    ed().select({ kind: 'layer', id: l.id });
-    setPicking(null);
-  };
-
-  return (
-    <div className="p-3 flex flex-col gap-4">
-      <Section title="Layouts" hint={target ? 'Click a layout to apply it to the selected overlay.' : 'Click a layout, then pick the B-roll photo or video to show with it.'}>
-        <div className="grid grid-cols-3 gap-2">
-          {LAYOUTS.map((l) => (
-            <button key={l.id} type="button" onClick={() => apply(l.id)} title={l.label}
-              className={`flex flex-col gap-1 text-[11px] ${picking === l.id ? 'text-mint' : 'text-muted hover:text-ink'}`}>
-              <span className={`aspect-[9/16] rounded-md overflow-hidden ring-1 ${picking === l.id ? 'ring-2 ring-mint' : 'ring-line2 hover:ring-mint'}`}><LayoutIcon id={l.id} edge={edge} /></span>
-              <span className="truncate">{l.label}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
-      {picking && (
-        <Section title="Pick B-roll" hint={`For ${LAYOUTS.find((l) => l.id === picking)!.label} at ${formatShort(ed().time)}`}>
-          {visual.length === 0 ? <p className="m-0 text-muted text-xs">Import a photo or video in the Media tab first.</p> : (
-            <div className="grid grid-cols-3 gap-2">
-              {visual.map((m) => (
-                <button key={m.id} type="button" onClick={() => addWith(m, picking)} title={m.name}
-                  className="aspect-square rounded-md overflow-hidden bg-raised ring-1 ring-line2 hover:ring-mint">
-                  {m.thumbUrl ? <img src={m.thumbUrl} alt={m.name} className="w-full h-full object-cover" /> : <span className="text-[10px] p-1 block truncate">{m.name}</span>}
-                </button>
-              ))}
-            </div>
-          )}
-          <button type="button" className="btn-soft h-8 text-xs" onClick={() => setPicking(null)}>Cancel</button>
-        </Section>
-      )}
-      <Section title="Split divider" hint="Used by Split top / Split bottom. Fine-tune thickness and wave size in the Properties panel.">
-        <div className="flex gap-1" role="radiogroup" aria-label="Divider shape">
-          {(['straight', 'wave', 'torn'] as const).map((t) => (
-            <button key={t} type="button" role="radio" aria-checked={edge === t} onClick={() => setEdge(t)}
-              className={`flex-1 h-8 rounded-md text-xs capitalize ${edge === t ? 'bg-sel text-mint font-semibold' : 'bg-raised text-muted hover:text-ink'}`}>{t}</button>
-          ))}
-        </div>
-        <label className="flex items-center gap-2 text-xs text-muted">Colour
-          <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-8 h-7 rounded border border-line2 bg-transparent" />
-          {['#e3191b', '#ffffff', '#ffd60a', '#111111'].map((c) => (
-            <button key={c} type="button" aria-label={`Colour ${c}`} onClick={() => setColor(c)} className={`w-5 h-5 rounded-full ring-1 ${color === c ? 'ring-2 ring-mint' : 'ring-line2'}`} style={{ background: c }} />
-          ))}
-        </label>
-      </Section>
-    </div>
-  );
-}
+export { LayoutsPanel } from './LayoutsPanel';
 
 // ---------------------------------------------------------------------------
 // Effects, transitions, motion
@@ -247,6 +155,11 @@ function applyTransition(type: TransitionType) {
     }
   }
   const cuts = p.videoTrack.slice(1);
+  const sel = selection?.kind === 'video' || selection?.kind === 'transition' ? cuts.find((c) => c.id === selection.id) : undefined;
+  if (sel) {
+    update((q) => ({ ...q, videoTrack: q.videoTrack.map((c) => (c.id === sel.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? 0.3 } } : c)) }));
+    return;
+  }
   if (!cuts.length) {
     toast('Transitions go between two clips. Split the video (S) first, or select an overlay to transition it in.');
     return;
@@ -256,11 +169,10 @@ function applyTransition(type: TransitionType) {
   ed().select({ kind: 'transition', id: near.id });
 }
 
-function applyEffect(type: EffectType) {
+function applyEffect(type: EffectType, extra?: Partial<Effect>) {
   const p = getProject()!;
   const { selection, time } = ed();
-  const def = EFFECTS.find((e) => e.type === type)!;
-  const fx = { type, amount: 0.6, ...(def.color ? { color: def.color } : {}) };
+  const fx = { ...newEffect(type), ...extra };
   if (selection?.kind === 'layer') {
     const l = p.layers?.find((x) => x.id === selection.id);
     if (l && l.kind !== 'sfx') {
@@ -277,28 +189,111 @@ function applyEffect(type: EffectType) {
   ed().select({ kind: 'video', id: c.id });
 }
 
-const tile = 'h-12 rounded-md bg-raised ring-1 ring-line2 hover:ring-mint text-[11px] text-ink flex flex-col items-center justify-center gap-0.5 px-1 text-center leading-tight';
 
-export function EffectsPanel() {
+/** Mint check shown on tiles already applied to the selected item. */
+const AppliedBadge = () => (
+  <span className="absolute right-0.5 top-0.5 h-4 px-1 rounded bg-mint text-bg text-[11px] font-bold flex items-center gap-0.5" aria-hidden="true">
+    <Icons.Check size={9} strokeWidth={3} />Applied
+  </span>
+);
+
+const shortName = (n: string) => (n.length > 18 ? `${n.slice(0, 17)}…` : n);
+
+/** Click a tile: if it's already on the item, remove it (one undo step + Undo toast); otherwise apply it. */
+function toggleTile(target: FxTarget | null, what: 'transition' | 'effect' | 'motion', type: string, name: string, apply: () => void) {
+  const keys = target ? appliedKeysFor(getProject()!, target, what, type) : [];
+  if (target && keys.length) removeFx(target, keys, name);
+  else apply();
+}
+
+async function importLut(file: File) {
+  try {
+    const lut = parseCube(await file.text(), file.name.replace(/\.cube$/i, ''));
+    applyEffect('lut', { lut });
+  } catch (err) {
+    ed().toast({ kind: 'error', text: (err as Error).message });
+  }
+}
+
+const thumbTile = (active: boolean) => `relative flex flex-col gap-1 p-1 rounded-md bg-raised text-[11px] leading-tight text-ink text-center ring-1 ${active ? 'ring-mint' : 'ring-line2 hover:ring-mint'}`;
+const thumbName = 'truncate w-full';
+
+export function EffectsPanel({ view }: { view: 'filters' | 'transitions' | 'effects' }) {
   const project = useProjectStore((s) => s.project)!;
-  useEditor((s) => s.selection);
+  const selection = useEditor((s) => s.selection);
+  const sel = targetOf(selection, project);
   const target = targetMediaLayer(project);
+  const motionT: FxTarget | null = target ? { kind: 'layer', id: target.id } : null;
+  const count = sel ? appliedItems(project, sel).length : 0;
+  const myFilters = useSettings((s) => s.myFilters);
+  const effectsOn = (t: FxTarget | null): Effect[] => (!t ? [] : (t.kind === 'clip'
+    ? project.videoTrack.find((c) => c.id === t.id)?.effects
+    : (project.layers?.find((l) => l.id === t.id) as { effects?: Effect[] } | undefined)?.effects) ?? []);
+  // What a click will change: the selection, else the clip under the playhead.
+  const time = useEditor((s) => s.time);
+  const clip = clipAt(project.videoTrack, time);
+  const aim: FxTarget | null = sel ?? (clip ? { kind: 'clip', id: clip.id } : null);
+  const aimClip = aim?.kind === 'clip' ? project.videoTrack.find((c) => c.id === aim.id) : clip;
+  const thumb = project.media.find((m) => m.id === aimClip?.mediaId)?.thumbUrl;
+  const on = (what: 'transition' | 'effect' | 'motion', type: string) => appliedKeysFor(project, what === 'motion' ? motionT : sel, what, type).length > 0;
   return (
     <div className="p-3 flex flex-col gap-4">
-      <Section title="Transitions" hint="Drag onto a cut on the main track or onto the start/end of an overlay. Or click: adds to the cut nearest the playhead.">
+      {view === 'effects' && <p className="m-0 text-[11px] text-muted rounded-md bg-raised px-2 py-1.5" role="status">
+        {sel ? <>Selected: <span className="text-ink">{shortName(targetName(project, sel))}</span> — {count} applied (see Properties). Click an applied tile to remove it.</> : 'Select a clip or overlay first.'}
+      </p>}
+      {view === 'transitions' && <Section title="Transitions" hint="Drag onto a cut on the main track or onto the start/end of an overlay. Or click: adds to the cut nearest the playhead.">
         <div className="grid grid-cols-3 gap-2">
           {TRANSITIONS.map((t) => (
-            <button key={t.type} type="button" draggable onDragStart={(e) => e.dataTransfer.setData(TRANSITION_DND, t.type)} onClick={() => applyTransition(t.type)} className={tile}>
-              <Icons.Split size={13} />{t.label}
+            <button key={t.type} type="button" draggable aria-pressed={on('transition', t.type)} onDragStart={(e) => e.dataTransfer.setData(TRANSITION_DND, t.type)}
+              onClick={() => toggleTile(sel, 'transition', t.type, t.label, () => applyTransition(t.type))} className={thumbTile(on('transition', t.type))}>
+              {on('transition', t.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ transition: t.type }} /><span className={thumbName}>{t.label}</span>
             </button>
           ))}
         </div>
-      </Section>
-      <Section title="Effects" hint="Drag onto a clip or overlay, or click to add to the selection. For a whole section, add an adjustment layer.">
+      </Section>}
+      {view === 'filters' && <><Section title="Colour filters" hint="One click on the selected clip or overlay. Click again to remove; set the strength in Properties.">
         <div className="grid grid-cols-3 gap-2">
-          {EFFECTS.map((f) => (
-            <button key={f.type} type="button" draggable onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)} onClick={() => applyEffect(f.type)} className={tile}>
-              <Icons.Sparkle size={13} />{f.label}
+          {FILTERS.map((f) => {
+            const active = effectsOn(aim).some((e) => e.type === 'filter' && e.look === f.id);
+            return (
+              <button key={f.id} type="button" aria-pressed={active} className={thumbTile(active)}
+                onClick={() => (active && aim ? removeFx(aim, ['effect:filter'], f.label) : applyEffect('filter', { look: f.id }))}>
+                {active && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: { type: 'filter', amount: 1, look: f.id } }} /><span className={thumbName}>{f.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {myFilters.map((m) => (
+          <div key={m.name} className="flex gap-1">
+            <button type="button" className="btn-soft h-8 flex-1 text-xs disabled:opacity-40" disabled={!aim} onClick={() => aim && update((p) => addEffects(p, aim, m.effects))}>{m.name}</button>
+            <button type="button" className="btn-soft h-8 px-2 text-xs" aria-label={`Delete ${m.name}`} onClick={() => useSettings.getState().deleteMyFilter(m.name)}>×</button>
+          </div>
+        ))}
+      </Section>
+      <Section title="Filters & colour" hint="Change the look of the selected clip or overlay (adjust the strength in Properties). For the whole video, add an adjustment layer below.">
+        <div className="grid grid-cols-3 gap-2">
+          {EFFECTS.filter((f) => GRADE_EFFECTS.includes(f.type) && f.type !== 'lut' && f.type !== 'filter').map((f) => (
+            <button key={f.type} type="button" draggable aria-pressed={on('effect', f.type)} onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)}
+              onClick={() => toggleTile(sel, 'effect', f.type, f.label, () => applyEffect(f.type))} className={thumbTile(on('effect', f.type))}>
+              {on('effect', f.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: sampleEffect(f.type) }} /><span className={thumbName}>{f.label}</span>
+            </button>
+          ))}
+        </div>
+        <label className={`btn-soft h-8 text-xs cursor-pointer ${aim ? '' : 'opacity-40 pointer-events-none'}`}>
+          <Icons.Plus size={12} />Import LUT (.cube)
+          <input type="file" accept=".cube" className="sr-only" disabled={!aim} onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void importLut(file);
+          }} />
+        </label>
+      </Section></>}
+      {view === 'effects' && <><Section title="Effects" hint="Drag onto a clip or overlay, or click to add to the selection. For a whole section, add an adjustment layer.">
+        <div className="grid grid-cols-3 gap-2">
+          {EFFECTS.filter((f) => !GRADE_EFFECTS.includes(f.type)).map((f) => (
+            <button key={f.type} type="button" draggable aria-pressed={on('effect', f.type)} onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)}
+              onClick={() => toggleTile(sel, 'effect', f.type, f.label, () => applyEffect(f.type))} className={thumbTile(on('effect', f.type))}>
+              {on('effect', f.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: sampleEffect(f.type) }} /><span className={thumbName}>{f.label}</span>
             </button>
           ))}
         </div>
@@ -308,16 +303,16 @@ export function EffectsPanel() {
           ed().select({ kind: 'layer', id: l.id });
         }}><Icons.Plus size={12} />Add adjustment layer (3 s)</button>
       </Section>
-      <Section title="Motion" hint={target ? 'Applies to the selected overlay (replaces its keyframes).' : 'Select a photo or video overlay to animate it.'}>
+      <Section title="Motion" hint={target ? 'Moves/zooms the item. Remove it in Properties if it goes off place.' : 'Select a photo or video overlay to animate it.'}>
         <div className="grid grid-cols-3 gap-2">
           {MOTION_PRESETS.map((m) => (
-            <button key={m.id} type="button" disabled={!target} className={`${tile} disabled:opacity-40`}
-              onClick={() => target && update((p) => ({ ...p, layers: (p.layers ?? []).map((x) => (x.id === target.id ? applyMotion(x as MediaLayer, m.id) : x)) }))}>
-              <Icons.Diamond size={12} />{m.label}
+            <button key={m.id} type="button" disabled={!target} aria-pressed={on('motion', m.id)} className={`${thumbTile(on('motion', m.id))} disabled:opacity-40`}
+              onClick={() => target && toggleTile(motionT, 'motion', m.id, m.label, () => update((p) => ({ ...p, layers: (p.layers ?? []).map((x) => (x.id === target.id ? applyMotion(x as MediaLayer, m.id) : x)) })))}>
+              {on('motion', m.id) && <AppliedBadge />}<FxThumb src={thumb} show={{ motion: m.id }} /><span className={thumbName}>{m.label}</span>
             </button>
           ))}
         </div>
-      </Section>
+      </Section></>}
     </div>
   );
 }
@@ -384,10 +379,8 @@ export function SoundsPanel() {
         </ul>
       </Section>
       <Section title="Auto SFX on cuts and transitions" hint="Adds a whoosh on transitions, a swoosh on plain cuts and a pop when text appears. Running it again replaces the old ones.">
-        <label className="flex items-center gap-2 text-xs text-muted">Volume
-          <input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVol(Number(e.target.value))} className="flex-1" />
-          <span className="tabular-nums w-9 text-right">{Math.round(vol * 100)}%</span>
-        </label>
+        <SliderField label="Auto SFX volume" text="Volume" textClass="text-xs text-muted shrink-0" min={0} max={1} step={0.05} unit="%" scale={100}
+          value={vol} onChange={setVol} history={false} />
         <div className="flex gap-2">
           <button type="button" className="btn-primary h-8 flex-1 text-xs" disabled={!pack.length} onClick={() => {
             const r = autoSfx(getProject()!, vol, pack);
@@ -417,7 +410,11 @@ export function BrollPanel() {
   const [busy, setBusy] = useState('');
   const [suggesting, setSuggesting] = useState(false);
   useEffect(() => {
-    stockStatus().then((k) => { setKeys(k); if (!k.pexels && k.pixabay) setProvider('pixabay'); }).catch(() => setKeys({ pexels: false, pixabay: false }));
+    stockStatus().then((s) => {
+      const k = { pexels: s.pexels || !!s.env?.pexels, pixabay: s.pixabay || !!s.env?.pixabay };
+      setKeys(k);
+      if (!k.pexels && k.pixabay) setProvider('pixabay');
+    }).catch(() => setKeys({ pexels: false, pixabay: false }));
   }, []);
   const hasKey = !!keys?.[provider];
   const visual = project.media.filter((m) => m.kind !== 'audio');
@@ -474,7 +471,7 @@ export function BrollPanel() {
               <button key={m.id} type="button" title={`Add ${m.name} as B-roll at the playhead`} draggable onDragStart={(e) => e.dataTransfer.setData(MEDIA_DND, m.id)}
                 onClick={() => { const l = newMediaLayer(m, ed().time); update((p) => addLayer(p, l, 'overlay')); ed().select({ kind: 'layer', id: l.id }); }}
                 className="aspect-square rounded-md overflow-hidden bg-raised ring-1 ring-line2 hover:ring-mint">
-                {m.thumbUrl ? <img src={m.thumbUrl} alt={m.name} className="w-full h-full object-cover" /> : <span className="text-[10px] p-1 block truncate">{m.name}</span>}
+                {m.thumbUrl ? <img src={m.thumbUrl} alt={m.name} className="w-full h-full object-cover" /> : <span className="text-[11px] p-1 block truncate">{m.name}</span>}
               </button>
             ))}
           </div>
@@ -518,7 +515,7 @@ export function BrollPanel() {
               <button key={r.id} type="button" disabled={!!busy} onClick={() => void importOne(r)} title={`${r.author ? `By ${r.author} · ` : ''}Click to add at the playhead`}
                 className="relative aspect-square rounded-md overflow-hidden bg-raised ring-1 ring-line2 hover:ring-mint disabled:opacity-60">
                 <img src={r.thumb} alt="" className="w-full h-full object-cover" loading="lazy" referrerPolicy="no-referrer" />
-                {r.kind === 'video' && <span className="absolute left-1 bottom-1 text-[10px] bg-black/60 text-white px-1 rounded">{r.duration}s</span>}
+                {r.kind === 'video' && <span className="absolute left-1 bottom-1 text-[11px] bg-black/60 text-white px-1 rounded">{r.duration}s</span>}
                 {busy === r.id && <span className="absolute inset-0 bg-black/50 flex items-center justify-center text-xs text-white">Adding…</span>}
               </button>
             ))}

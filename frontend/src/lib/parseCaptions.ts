@@ -3,9 +3,14 @@
 
 import { parseTimestamp } from './time';
 
-export type ParsedCaption = { text: string; start?: number; end?: number; words?: { text: string; start: number; end: number }[] };
-export type ParsedFormat = 'srt' | 'vtt' | 'words' | 'timestamped' | 'plain';
-export type ParseResult = { format: ParsedFormat; captions: ParsedCaption[]; timed: boolean };
+export type ParsedCaption = {
+  text: string; start?: number; end?: number; words?: { text: string; start: number; end: number }[];
+  /** "## Title" line just before this caption: a section starts here. */ section?: string;
+  /** The "\n" line breaks in text were written by the user (time blocks, " / ", "|"). */ manualLines?: boolean;
+};
+export type ParsedFormat = 'srt' | 'vtt' | 'words' | 'blocks' | 'timestamped' | 'plain';
+/** error: the text looks like time blocks but a header is wrong (captions is then empty). */
+export type ParseResult = { format: ParsedFormat; captions: ParsedCaption[]; timed: boolean; error?: string };
 
 const ARROW = /^\s*([\d:.,]+)\s*-->\s*([\d:.,]+)/;
 const TS_LINE = /^\s*(\[\s*[\d:.,]+\s*\]|\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d+)?)\s*[-–]?\s*(.*)$/;
@@ -131,18 +136,98 @@ export function parseTimestamped(input: string): ParsedCaption[] | null {
     .filter((r) => r.text);
 }
 
-/** One non-empty line = one caption. " / " or "|" inside a line = a line break within the caption. */
+// Time blocks: a "00:00 - 00:03" line (or "[0:00:01.5 – 0:00:03,500]", "-", "–", "—", "-->") then the caption's lines.
+const T = String.raw`\d{1,2}(?::\d{2}){1,2}(?:[.,]\d+)?`;
+const RANGE = new RegExp(String.raw`^\s*(\[)?\s*(${T})\s*(?:-->|[-–—])\s*(${T})\s*(\])?\s*$`);
+/** Starts like a time (e.g. "00:03 ..."): in block mode it must be a full time range. */
+const TIME_START = /^\s*\[?\s*\d{1,2}:\d{2}/;
+const validTime = (s: string) => s.split(/[.,]/)[0].split(':').slice(1).every((p) => Number(p) < 60);
+
+/** Start/end of a time-range header line, or null. */
+export function timeRange(line: string): { start: number; end: number } | null {
+  const m = line.match(RANGE);
+  if (!m || !!m[1] !== !!m[4] || !validTime(m[2]) || !validTime(m[3])) return null;
+  const start = parseTimestamp(m[2]);
+  const end = parseTimestamp(m[3]);
+  return Number.isNaN(start) || Number.isNaN(end) ? null : { start, end };
+}
+
+/** True when some time-range line is directly followed by a text line. */
+export function isTimeBlocks(input: string): boolean {
+  const lines = normalise(input).split('\n');
+  return lines.some((l, i) => {
+    const next = lines[i + 1]?.trim();
+    return !!timeRange(l) && !!next && !timeRange(next) && !next.startsWith('##');
+  });
+}
+
+/**
+ * Block times as written, cleaned: clamped to [0, duration] (duration 0 = no limit), sorted, an end after the next
+ * block's start is cut there (no overlaps), an end <= start gets 0.5 s (up to the next start). Gaps are kept.
+ */
+export function cleanBlockTimes<C extends { start?: number; end?: number }>(caps: C[], duration = 0): (C & { start: number; end: number })[] {
+  const lim = duration > 0 ? duration : Infinity;
+  const r3 = (t: number) => Math.round(t * 1000) / 1000;
+  const sorted = caps.map((c) => ({ ...c, start: Math.max(0, c.start ?? 0), end: Math.max(0, c.end ?? 0) })).sort((a, b) => a.start - b.start);
+  return sorted.map((c, i) => {
+    const next = Math.min(sorted[i + 1]?.start ?? Infinity, lim);
+    const start = c.start < lim ? c.start : Math.max(0, lim - 0.5); // starts after the video: its last 0.5 s
+    let end = Math.min(c.end, next, lim);
+    if (end <= start) end = Math.min(start + 0.5, Math.max(next, start + 0.05), lim);
+    return { ...c, start: r3(start), end: r3(end) };
+  });
+}
+
+/** Time blocks: one block = one caption with the header's times; each text line = one stacked line. */
+export function parseTimeBlocks(input: string): { captions: ParsedCaption[]; error?: string } {
+  const out: ParsedCaption[] = [];
+  let section: string | undefined;
+  let cur: { start: number; end: number; lines: string[] } | null = null;
+  const flush = () => {
+    if (cur?.lines.length) {
+      out.push({ text: cur.lines.join('\n'), start: cur.start, end: cur.end, manualLines: true, ...(section ? { section } : {}) });
+      section = undefined;
+    }
+    cur = null;
+  };
+  const lines = normalise(input).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l) { flush(); continue; }
+    if (l.startsWith('##')) { flush(); section = l.replace(/^#+\s*/, '').trim() || 'Section'; continue; }
+    const r = timeRange(l);
+    if (r) { flush(); cur = { ...r, lines: [] }; continue; }
+    if (TIME_START.test(l)) return { captions: [], error: `Line ${i + 1}: "${l}" is not a time range. Write it like 00:03 - 00:05.` };
+    if (!cur) return { captions: [], error: `Line ${i + 1}: "${l}" has no time range above it. Start each block with a line like 00:03 - 00:05.` };
+    cur.lines.push(l);
+  }
+  flush();
+  return { captions: cleanBlockTimes(out) };
+}
+
+/** One non-empty line = one caption. " / " or "|" inside a line = a line break within the caption.
+ * A line starting with "##" is a section marker (not a caption): it names a section starting at the next caption. */
 export function parsePlain(input: string): ParsedCaption[] {
-  return normalise(input)
-    .split('\n')
-    .map((l) => l.split(/\s+\/\s+|\s*\|\s*/).map((x) => x.trim()).filter(Boolean).join('\n'))
-    .filter(Boolean)
-    .map((text) => ({ text }));
+  const out: ParsedCaption[] = [];
+  let section: string | undefined;
+  for (const raw of normalise(input).split('\n')) {
+    const l = raw.trim();
+    if (l.startsWith('##')) { section = l.replace(/^#+\s*/, '').trim() || 'Section'; continue; }
+    const text = l.split(/\s+\/\s+|\s*\|\s*/).map((x) => x.trim()).filter(Boolean).join('\n');
+    if (!text) continue;
+    out.push({ text, ...(section ? { section } : {}), ...(text.includes('\n') ? { manualLines: true } : {}) });
+    section = undefined;
+  }
+  return out;
 }
 
 export function parseCaptions(input: string): ParseResult {
   if (isSrt(input)) return { format: 'srt', captions: parseSrt(input), timed: true };
   if (isVtt(input)) return { format: 'vtt', captions: parseVtt(input), timed: true };
+  if (isTimeBlocks(input)) {
+    const b = parseTimeBlocks(input);
+    return { format: 'blocks', captions: b.captions, timed: true, ...(b.error ? { error: b.error } : {}) };
+  }
   const words = parseWordTimings(input);
   if (words && words.length) return { format: 'words', captions: words, timed: true };
   const ts = parseTimestamped(input);

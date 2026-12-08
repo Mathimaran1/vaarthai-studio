@@ -15,7 +15,8 @@ export type Transform = {
 };
 export const FULL_FRAME: Transform = { x: 0.5, y: 0.5, w: 1, h: 1, scale: 1, rotation: 0, panX: 0, panY: 0 };
 
-export type Edge = { side: 'top' | 'bottom'; type: 'straight' | 'wave' | 'torn'; color: string; thickness: number; amplitude: number; wavelength: number };
+export type Edge = { side: 'top' | 'bottom'; type: 'straight' | 'wave' | 'torn'; color: string; thickness: number; amplitude: number; wavelength: number;
+  /** Wave only: how many wavelengths it travels per second (sign = direction). 0 / missing = still. */ speed?: number };
 /** Shape mask on the overlay box. radius/border/thickness/amplitude/wavelength are px on a 1080-wide frame. */
 export type MaskShape = 'rect' | 'round' | 'circle' | 'heart' | 'star';
 /** Drop shadow (px on a 1080-wide frame). `true` = the default soft shadow. */
@@ -32,9 +33,14 @@ export type Mask = {
 export type Chroma = { on: boolean; color: string; strength: number; softness: number; spill: number };
 export const DEFAULT_CHROMA: Chroma = { on: true, color: '#00ff00', strength: 0.4, softness: 0.3, spill: 0.6 };
 
-export type EffectType = 'lightleak' | 'grain' | 'vignette' | 'motionblur' | 'tunnel' | 'glow' | 'tint' | 'bw';
-export type Effect = { type: EffectType; amount: number; color?: string };
-export type TransitionType = 'dissolve' | 'flash' | 'lightleak' | 'zoomin' | 'zoomout' | 'whipleft' | 'whipright' | 'shake' | 'glitch';
+export type EffectType = 'lightleak' | 'grain' | 'vignette' | 'motionblur' | 'tunnel' | 'glow' | 'tint' | 'bw'
+  | 'warm' | 'cool' | 'vivid' | 'moody' | 'faded' | 'cinema' | 'brighten' | 'contrast' | 'saturate'
+  | 'temperature' | 'curves' | 'lut' | 'adjust' | 'filter'
+  | 'sharpen' | 'softblur' | 'rgbsplit' | 'mosaic' | 'flash' | 'shake'; // from 'warm' on: colour grades (amount = strength; temperature: 0.5 = unchanged)
+export type Effect = { type: EffectType; amount: number; color?: string; curves?: import('./grade.ts').Curves; lut?: import('./grade.ts').Lut; adjust?: import('./filters.ts').Adjust; look?: string };
+export type TransitionType = 'dissolve' | 'flash' | 'lightleak' | 'zoomin' | 'zoomout' | 'whipleft' | 'whipright' | 'shake' | 'glitch'
+  | 'pop' | 'slideup' | 'slidedown' | 'slideleft' | 'slideright'
+  | 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open' | 'blurin'; // the last five are for overlays only (layouts, text); a cut between two main clips treats them as a dissolve
 export type Transition = { type: TransitionType; duration: number };
 export type Blend = 'normal' | 'multiply' | 'screen' | 'overlay' | 'lighten' | 'darken' | 'soft-light';
 
@@ -53,6 +59,8 @@ type Base = {
   effects?: Effect[];
   transIn?: Transition;
   transOut?: Transition;
+  /** Set when a motion preset is applied: which one, and the transform/keyframes from before it (restored on remove). */
+  motionBase?: { preset?: MotionPreset; transform: Transform; keyframes?: Partial<Record<Animatable, Keyframe[]>> };
   /** Marks items added automatically (e.g. key phrases, auto SFX). */
   auto?: string;
 };
@@ -70,6 +78,10 @@ export type MediaLayer = Base & {
   reverseOf?: string;
   /** Set when mediaId is a background-removed copy of this media. */
   originalMediaId?: string;
+  /** Layout this overlay was placed with (enables its size controls). */
+  layout?: LayoutId;
+  /** Draw above text layers and premium captions (person cut-out for "text behind person"). */
+  front?: boolean;
 };
 export type TextLayer = Base & { kind: 'text'; template: TemplateId; data: Record<string, string> };
 export type AdjustLayer = Base & { kind: 'adjust' };
@@ -79,7 +91,7 @@ export type VisualLayer = MediaLayer | TextLayer | AdjustLayer;
 
 export type TrackKind = 'text' | 'overlay' | 'sfx';
 export type Track = { id: string; kind: TrackKind; name: string; hidden?: boolean; muted?: boolean; locked?: boolean };
-export type Marker = { id: string; time: number; label: string };
+export type Marker = { id: string; time: number; label: string; kind?: 'broll' | 'section' | 'user' | 'beat' };
 
 // ---------------------------------------------------------------------------
 // Easing + keyframes
@@ -161,27 +173,147 @@ export const LAYOUTS = [
   { id: 'side', label: 'Side by side' },
   { id: 'pip-card', label: 'PiP card' },
   { id: 'pip-circle', label: 'PiP circle' },
+  { id: 'split3', label: '3-way split' },
+  { id: 'grid', label: 'Grid 2×2' },
+  { id: 'frame', label: 'Frame card' },
+  { id: 'reveal', label: 'Circle reveal' },
+  // Pro looks: shadow, moving wave / torn paper, tilted card.
+  { id: 'wave-pro', label: 'Wave split' },
+  { id: 'gold-wave', label: 'Gold wave' },
+  { id: 'torn', label: 'Torn paper' },
+  { id: 'polaroid', label: 'Polaroid' },
 ] as const;
 export type LayoutId = (typeof LAYOUTS)[number]['id'];
+export type Placement = { transform: Transform; mask?: Mask; transIn?: Transition };
 
-export function layoutFor(id: LayoutId, edgeType: Edge['type'] = 'straight', color = '#e3191b'): { transform: Transform; mask?: Mask; transIn?: Transition } {
-  const edge = (side: Edge['side']): Edge => ({ side, type: edgeType, color, thickness: 8, amplitude: 14, wavelength: 180 });
+/** Layouts with an adjustable size, its range and default (share of the frame: height for splits, width otherwise). */
+export const LAYOUT_SIZE: Partial<Record<LayoutId, { min: number; max: number; def: number; label: string }>> = {
+  'split-top': { min: 0.2, max: 0.8, def: 0.35, label: 'Split position' },
+  'split-bottom': { min: 0.2, max: 0.8, def: 0.35, label: 'Split position' },
+  side: { min: 0.25, max: 0.75, def: 0.5, label: 'B-roll width' },
+  'wave-pro': { min: 0.2, max: 0.8, def: 0.4, label: 'Split position' },
+  'gold-wave': { min: 0.2, max: 0.8, def: 0.4, label: 'Split position' },
+  torn: { min: 0.2, max: 0.8, def: 0.4, label: 'Split position' },
+  polaroid: { min: 0.4, max: 0.95, def: 0.72, label: 'Card size' },
+  'pip-card': { min: 0.2, max: 0.8, def: 0.42, label: 'PiP size' },
+  'pip-circle': { min: 0.2, max: 0.8, def: 0.36, label: 'PiP size' },
+};
+const PIP_CARD_ASPECT = 0.3 / 0.42; // card height / width (relative units)
+const POLAROID_H = 0.8; // card height / width in pixels
+/** Split layouts: B-roll on the top (divider below it) or on the bottom (divider above it). */
+export const SPLIT_TOP: LayoutId[] = ['split-top', 'wave-pro', 'torn'];
+export const SPLIT_BOTTOM: LayoutId[] = ['split-bottom', 'gold-wave'];
+const clamp01 = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
+
+/**
+ * One B-roll placement for layout `id`. `size` overrides the default size (see LAYOUT_SIZE);
+ * `aspect` = frame width / height (circles stay round in any ratio).
+ */
+export function layoutFor(id: LayoutId, edgeType: Edge['type'] = 'straight', color = '#e3191b', size?: number, aspect = 9 / 16): Placement {
+  const edge = (side: Edge['side']): Edge => ({ side, type: edgeType, color, thickness: 8, amplitude: 14, wavelength: 180, ...(edgeType === 'wave' ? { speed: 0.5 } : {}) });
+  const lim = LAYOUT_SIZE[id];
+  const sz = lim ? r4(clamp01(size ?? lim.def, lim.min, lim.max)) : 0;
   switch (id) {
-    case 'full': return { transform: { ...FULL_FRAME }, mask: { shape: 'rect' } };
-    case 'split-top': return { transform: { ...FULL_FRAME, y: 0.175, h: 0.35 }, mask: { shape: 'rect', edge: edge('bottom') } };
-    case 'split-bottom': return { transform: { ...FULL_FRAME, y: 0.825, h: 0.35 }, mask: { shape: 'rect', edge: edge('top') } };
-    case 'side': return { transform: { ...FULL_FRAME, x: 0.75, w: 0.5 }, mask: { shape: 'rect' } };
+    case 'full': case 'reveal': return { transform: { ...FULL_FRAME }, mask: { shape: 'rect' } };
+    case 'split-top': return { transform: { ...FULL_FRAME, y: r4(sz / 2), h: sz }, mask: { shape: 'rect', edge: edge('bottom') } };
+    case 'split-bottom': return { transform: { ...FULL_FRAME, y: r4(1 - sz / 2), h: sz }, mask: { shape: 'rect', edge: edge('top') } };
+    case 'side': return { transform: { ...FULL_FRAME, x: r4(1 - sz / 2), w: sz }, mask: { shape: 'rect' } };
+    case 'wave-pro': return {
+      transform: { ...FULL_FRAME, y: r4(sz / 2), h: sz },
+      mask: { shape: 'rect', shadow: true, edge: { side: 'bottom', type: 'wave', color: '#e3191b', thickness: 10, amplitude: 20, wavelength: 240, speed: 0.4 } },
+      transIn: { type: 'wipedown', duration: 0.5 },
+    };
+    case 'gold-wave': return {
+      transform: { ...FULL_FRAME, y: r4(1 - sz / 2), h: sz },
+      mask: { shape: 'rect', shadow: true, edge: { side: 'top', type: 'wave', color: '#f5b700', thickness: 10, amplitude: 18, wavelength: 200, speed: -0.5 } },
+      transIn: { type: 'wipeup', duration: 0.5 },
+    };
+    case 'torn': return {
+      transform: { ...FULL_FRAME, y: r4(sz / 2), h: sz },
+      mask: { shape: 'rect', shadow: true, edge: { side: 'bottom', type: 'torn', color: '#f4efe6', thickness: 7, amplitude: 14, wavelength: 180 } },
+      transIn: { type: 'slidedown', duration: 0.45 },
+    };
+    case 'polaroid': return {
+      transform: { ...FULL_FRAME, x: 0.5, y: 0.3, w: sz, h: r4(sz * POLAROID_H * aspect), rotation: -4 },
+      mask: { shape: 'round', radius: 10, border: { width: 14, color: '#ffffff' }, shadow: true },
+      transIn: { type: 'pop', duration: 0.4 },
+    };
     case 'pip-card': return {
-      transform: { ...FULL_FRAME, x: 0.72, y: 0.26, w: 0.42, h: 0.3 },
+      transform: { ...FULL_FRAME, x: 0.72, y: 0.26, w: sz, h: r4(sz * PIP_CARD_ASPECT) },
       mask: { shape: 'round', radius: 28, border: { width: 4, color: '#ffffff' }, shadow: true },
       transIn: { type: 'zoomin', duration: 0.3 },
     };
     case 'pip-circle': return {
-      transform: { ...FULL_FRAME, x: 0.75, y: 0.24, w: 0.36, h: 0.2025 },
+      transform: { ...FULL_FRAME, x: 0.75, y: 0.24, w: sz, h: r4(sz * aspect) },
       mask: { shape: 'circle', border: { width: 5, color: '#ffffff' }, shadow: true },
       transIn: { type: 'zoomin', duration: 0.3 },
     };
+    case 'split3': return layoutPlan('split3', edgeType, color, aspect).broll[0];
+    case 'grid': return layoutPlan('grid', edgeType, color, aspect).broll[0];
+    case 'frame': return { transform: { ...FULL_FRAME, w: 0.84, h: 0.84 }, mask: FRAME_MASK, transIn: { type: 'zoomin', duration: 0.3 } };
   }
+}
+
+const FRAME_MASK: Mask = { shape: 'round', radius: 40, border: { width: 6, color: '#ffffff' }, shadow: true };
+
+/**
+ * Everything a layout adds: B-roll slots (filled in order), an optional copy of the speaker (main video, in sync)
+ * drawn above the B-roll, and an optional blurred-background adjustment layer under it.
+ */
+export type LayoutPlan = { broll: Placement[]; speaker?: Placement; blurBackground?: boolean };
+export function layoutPlan(id: LayoutId, edgeType: Edge['type'] = 'straight', color = '#e3191b', aspect = 9 / 16, size?: number): LayoutPlan {
+  const edge = (side: Edge['side']): Edge => ({ side, type: edgeType, color, thickness: 8, amplitude: 14, wavelength: 180, ...(edgeType === 'wave' ? { speed: 0.5 } : {}) });
+  const third = 1 / 3;
+  switch (id) {
+    case 'split3': return {
+      broll: [
+        { transform: { ...FULL_FRAME, y: r4(third / 2), h: r4(third) }, mask: { shape: 'rect', edge: edge('bottom') } },
+        { transform: { ...FULL_FRAME, y: r4(1 - third / 2), h: r4(third) }, mask: { shape: 'rect', edge: edge('top') } },
+      ],
+    };
+    case 'grid': return {
+      broll: [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].map(([x, y]) => ({
+        transform: { ...FULL_FRAME, x, y, w: 0.5, h: 0.5 }, mask: { shape: 'rect' as const, border: { width: 4, color: '#000000' } },
+      })),
+    };
+    case 'frame': return { broll: [], speaker: layoutFor('frame'), blurBackground: true };
+    case 'reveal': {
+      const w = 0.62;
+      return {
+        broll: [layoutFor('full')],
+        speaker: { transform: { ...FULL_FRAME, x: 0.5, y: 0.76, w, h: r4(w * aspect), panY: -0.5 }, mask: { shape: 'circle', border: { width: 6, color: '#ffffff' }, shadow: true }, transIn: { type: 'zoomin', duration: 0.3 } },
+      };
+    }
+    default: return { broll: [layoutFor(id, edgeType, color, size, aspect)] };
+  }
+}
+
+/** Resize a layout overlay, keeping its anchor: splits keep their edge, side keeps the right edge, PiPs keep their centre (inside the frame). */
+export function resizeLayout(t: Transform, id: LayoutId, size: number, aspect = 9 / 16): Transform {
+  const lim = LAYOUT_SIZE[id];
+  if (!lim) return t;
+  const sz = r4(clamp01(size, lim.min, lim.max));
+  if (SPLIT_TOP.includes(id)) return { ...t, h: sz, y: r4(sz / 2) };
+  if (SPLIT_BOTTOM.includes(id)) return { ...t, h: sz, y: r4(1 - sz / 2) };
+  if (id === 'polaroid') return { ...t, w: sz, h: r4(sz * POLAROID_H * aspect) };
+  if (id === 'side') return { ...t, w: sz, x: r4(1 - sz / 2) };
+  const h = r4(id === 'pip-card' ? sz * PIP_CARD_ASPECT : sz * aspect);
+  return { ...t, w: sz, h, x: r4(clamp01(t.x, sz / 2, 1 - sz / 2)), y: r4(clamp01(t.y, h / 2, 1 - h / 2)) };
+}
+
+/** Current size of a layout overlay (inverse of resizeLayout). */
+export function layoutSize(t: Transform, id: LayoutId): number | undefined {
+  if (!LAYOUT_SIZE[id]) return undefined;
+  return SPLIT_TOP.includes(id) || SPLIT_BOTTOM.includes(id) ? t.h : t.w;
+}
+
+export type Corner = 'tl' | 'tr' | 'bl' | 'br';
+/** Move a box into a frame corner with a small margin. */
+export function cornerPosition(t: Transform, corner: Corner, margin = 0.04): Transform {
+  const x = corner.endsWith('l') ? t.w / 2 + margin : 1 - t.w / 2 - margin;
+  const y = corner.startsWith('t') ? t.h / 2 + margin * 0.6 : 1 - t.h / 2 - margin * 0.6;
+  return { ...t, x: r4(x), y: r4(y) };
 }
 
 export const TRANSITIONS: { type: TransitionType; label: string }[] = [
@@ -189,11 +321,43 @@ export const TRANSITIONS: { type: TransitionType; label: string }[] = [
   { type: 'zoomin', label: 'Zoom blur in' }, { type: 'zoomout', label: 'Zoom blur out' }, { type: 'whipleft', label: 'Whip pan left' },
   { type: 'whipright', label: 'Whip pan right' }, { type: 'shake', label: 'Shake' }, { type: 'glitch', label: 'Glitch' },
 ];
+/** How a layout or overlay appears: the cut transitions plus overlay-only entrances. */
+export const LAYER_TRANSITIONS: { type: TransitionType; label: string }[] = [
+  ...TRANSITIONS,
+  { type: 'pop', label: 'Pop' }, { type: 'slideup', label: 'Slide up' }, { type: 'slidedown', label: 'Slide down' },
+  { type: 'slideleft', label: 'Slide in from right' }, { type: 'slideright', label: 'Slide in from left' },
+  { type: 'wipeleft', label: 'Wipe from left' }, { type: 'wiperight', label: 'Wipe from right' }, { type: 'wipeup', label: 'Wipe up' },
+  { type: 'wipedown', label: 'Wipe down' }, { type: 'circle', label: 'Circle reveal' }, { type: 'open', label: 'Open from centre' }, { type: 'blurin', label: 'Blur to sharp' },
+];
+/** The choices shown when applying a layout ('none' = appears at once). */
+export const LAYOUT_ANIMS: { id: TransitionType | 'none'; label: string }[] = [
+  { id: 'none', label: 'None' }, { id: 'zoomin', label: 'Zoom' }, { id: 'dissolve', label: 'Fade' }, { id: 'pop', label: 'Pop' },
+  { id: 'slideup', label: 'Slide up' }, { id: 'slidedown', label: 'Slide down' }, { id: 'slideleft', label: 'From right' }, { id: 'slideright', label: 'From left' },
+  { id: 'wipeleft', label: 'Wipe' }, { id: 'circle', label: 'Circle' }, { id: 'open', label: 'Open' }, { id: 'blurin', label: 'Blur in' },
+];
 export const EFFECTS: { type: EffectType; label: string; color?: string }[] = [
   { type: 'lightleak', label: 'Light leak' }, { type: 'grain', label: 'Film grain' }, { type: 'vignette', label: 'Vignette' },
   { type: 'motionblur', label: 'Motion blur' }, { type: 'tunnel', label: 'Speed tunnel', color: '#ffffff' }, { type: 'glow', label: 'Glow' },
   { type: 'tint', label: 'Colour tint', color: '#ff8a3d' }, { type: 'bw', label: 'Black & white' },
+  { type: 'warm', label: 'Warm' }, { type: 'cool', label: 'Cool' }, { type: 'vivid', label: 'Vivid' }, { type: 'moody', label: 'Moody' },
+  { type: 'faded', label: 'Faded' }, { type: 'cinema', label: 'Cinematic' },
+  { type: 'brighten', label: 'Brightness' }, { type: 'contrast', label: 'Contrast' }, { type: 'saturate', label: 'Saturation' },
+  { type: 'temperature', label: 'Temperature' }, { type: 'curves', label: 'Curves' }, { type: 'lut', label: 'LUT' },
+  { type: 'adjust', label: 'Adjust' }, { type: 'filter', label: 'Colour filter' },
+  { type: 'sharpen', label: 'Sharpen' }, { type: 'softblur', label: 'Soft blur' }, { type: 'rgbsplit', label: 'RGB split' },
+  { type: 'mosaic', label: 'Mosaic' }, { type: 'flash', label: 'Strobe flash' }, { type: 'shake', label: 'Shaky cam' },
 ];
+/** A newly added effect. */
+export function newEffect(type: EffectType): Effect {
+  if (type === 'adjust') return { type, amount: 1, adjust: {} };
+  if (type === 'filter') return { type, amount: 1, look: 'crisp' };
+  if (type === 'temperature') return { type, amount: 0.75 };
+  if (type === 'curves') return { type, amount: 1, curves: {} };
+  const color = EFFECTS.find((e) => e.type === type)?.color;
+  return { type, amount: type === 'lut' ? 1 : 0.6, ...(color ? { color } : {}) };
+}
+/** Colour grades and adjustments (they change the picture itself, unlike the light / grain overlays). */
+export const GRADE_EFFECTS: EffectType[] = ['warm', 'cool', 'vivid', 'moody', 'faded', 'cinema', 'brighten', 'contrast', 'saturate', 'temperature', 'curves', 'lut', 'adjust', 'filter'];
 
 /** Layers visible (drawn) at time t, in draw order: overlays bottom→top, adjust in place, then text tracks. */
 export function visualLayersAt(layers: Layer[], tracks: Track[], t: number): VisualLayer[] {

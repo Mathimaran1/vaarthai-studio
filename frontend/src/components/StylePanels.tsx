@@ -7,11 +7,14 @@ import { allPresets, useSettings } from '../store/settingsStore';
 import { importFiles } from '../lib/editorActions';
 import { ANIMATIONS, DEPRECATED_PRESETS, PRESET_FILTERS, PRESET_TAGS, applyPreset } from '../lib/presets';
 import { clipDur } from '../lib/projectOps';
+import { isStacked, restyleCaptions, unstack, unstackNote } from '../lib/stackStyle';
 import { formatShort } from '../lib/time';
 import type { Animation, CaptionStyle } from '../types';
 import { captionTextStyle } from './CaptionOverlay';
 import PremiumStyles from './PremiumStyles';
-import { FitBox, Icons } from './ui';
+import StackLooks from './StackLooks';
+import { FitBox, Help, Icons } from './ui';
+import SliderField from './SliderField';
 
 function useSelectedCaption() {
   const selection = useEditor((s) => s.selection);
@@ -36,11 +39,14 @@ export function StylesPanel() {
       toast({ kind: 'info', text: 'Select a caption first, or use ⋯ → Apply to all.' });
       return;
     }
-    updateCaption(cap.id, (c) => ({ ...c, style: { ...applyPreset(c.style, p, name), premium: undefined } }));
+    const was = isStacked(cap);
+    updateCaption(cap.id, (c) => { const u = unstack(c); return { ...u, style: { ...applyPreset(u.style, p, name), premium: undefined } }; });
+    if (was) toast({ kind: 'success', text: `“${name}” applied${unstackNote(1)}` });
   };
   const applyAll = (name: string, p: CaptionStyle) => {
-    update((q) => ({ ...q, captions: q.captions.map((c) => ({ ...c, style: applyPreset(c.style, p, name) })) }));
-    toast({ kind: 'success', text: `“${name}” applied to all captions` });
+    let n = 0;
+    update((q) => { const r = restyleCaptions(q, 'all', (c) => ({ ...c, style: applyPreset(c.style, p, name) })); n = r.unstacked; return r.project; });
+    toast({ kind: 'success', text: `“${name}” applied to all captions${unstackNote(n)}` });
   };
   const openMenu = (name: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -50,9 +56,10 @@ export function StylesPanel() {
 
   return (
     <div className="p-3 flex flex-col gap-2">
+      <StackLooks />
       <PremiumStyles />
       <div className="flex items-baseline justify-between mt-3">
-        <h2 className="m-0 text-[13px] font-semibold">Simple styles</h2>
+        <h2 className="m-0 text-sm font-semibold">Simple styles</h2>
         <span className="text-faint text-xs">{cap ? 'Click to apply' : 'Select a caption'}</span>
       </div>
       <div role="group" aria-label="Style categories" className="flex gap-1 overflow-x-auto pb-0.5 -mx-0.5 px-0.5 [scrollbar-width:none]">
@@ -137,8 +144,11 @@ export function AnimatePanel() {
   };
   return (
     <div className="p-3 flex flex-col gap-2">
-      <h2 className="m-0 text-[13px] font-semibold">Animate</h2>
-      <p className="m-0 text-muted">{cap ? 'Animation for the selected caption:' : 'Select a caption, or set an animation for all captions.'}</p>
+      <div className="flex items-center gap-2">
+        <h2 className="m-0 text-sm font-semibold">Caption entrance</h2>
+        <Help text="Use: the selected caption. All: every caption. Per-line and exit animations are in Properties → Animate." />
+      </div>
+      {!cap && <p className="m-0 text-faint text-xs">Select a caption to use one on it.</p>}
       {ANIMATIONS.map((a) => {
         const on = cap?.style.animation === a.id;
         return (
@@ -167,15 +177,16 @@ export function AudioPanel() {
   const previewQuality = useSettings((s) => s.previewQuality);
   const fileRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="p-3 flex flex-col gap-2">
+    <div className="p-3 pb-0 flex flex-col gap-2">
       <div className="flex items-center gap-2">
-        <h2 className="m-0 text-[13px] font-semibold flex-1">Audio</h2>
+        <h2 className="m-0 text-sm font-semibold">Music in this video</h2>
+        <Help text="Music plays under your video. Keep it around 20–30% so speech stays clear. It is not used for captions." />
+        <span className="flex-1" />
         <button type="button" className="btn-primary h-8 px-3 text-xs" onClick={() => fileRef.current?.click()}><Icons.Plus size={14} strokeWidth={2.6} />Add music</button>
         <input ref={fileRef} type="file" multiple accept="audio/*" className="sr-only" tabIndex={-1} aria-hidden="true"
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; void importFiles(f, 'music', previewQuality); }} />
       </div>
-      <p className="m-0 text-muted leading-relaxed">Music plays under your video. Keep it around 20–30% so speech stays clear. It is not used for captions.</p>
-      {project.musicTrack.length === 0 && <p className="m-0 text-faint">No music yet.</p>}
+      {project.musicTrack.length === 0 && <p className="m-0 text-faint text-xs">No music yet.</p>}
       {project.musicTrack.map((c) => {
         const m = project.media.find((x) => x.id === c.mediaId);
         return (
@@ -186,12 +197,8 @@ export function AudioPanel() {
               <button type="button" aria-label={`Remove ${m?.name}`} className="w-8 h-8 rounded-md text-[#ffb4b4] hover:bg-sel flex items-center justify-center"
                 onClick={() => update((p) => ({ ...p, musicTrack: p.musicTrack.filter((x) => x.id !== c.id) }))}><Icons.Trash size={15} /></button>
             </div>
-            <label className="flex items-center gap-2 text-muted"><Icons.Volume size={15} />
-              <span className="sr-only">Volume</span>
-              <input type="range" min={0} max={1.5} step={0.05} value={c.volume} className="flex-1"
-                onChange={(e) => update((p) => ({ ...p, musicTrack: p.musicTrack.map((x) => (x.id === c.id ? { ...x, volume: Number(e.target.value) } : x)) }))} />
-              <span className="w-10 text-right tabular-nums text-ink">{Math.round(c.volume * 100)}%</span>
-            </label>
+            <SliderField label={`${m?.name ?? 'Music'} volume`} text={<Icons.Volume size={15} />} textClass="text-muted shrink-0" min={0} max={1.5} step={0.05} unit="%" scale={100}
+              value={c.volume} onChange={(v) => update((p) => ({ ...p, musicTrack: p.musicTrack.map((x) => (x.id === c.id ? { ...x, volume: v } : x)) }))} />
           </div>
         );
       })}

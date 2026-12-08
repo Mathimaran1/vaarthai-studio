@@ -16,6 +16,8 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from config import FONTS_DIR
 from jobs import FriendlyError
 from services import fonts as font_registry
+from services import system_fonts
+from fastapi.responses import FileResponse
 
 router = APIRouter(prefix="/api/fonts", tags=["fonts"])
 
@@ -27,6 +29,20 @@ def _family_and_weight(font) -> tuple[str, int]:
     family = (name.getDebugName(16) or name.getDebugName(1) or "").strip()
     weight = int(getattr(font.get("OS/2"), "usWeightClass", 400) or 400)
     return family, weight
+
+
+@router.get("/system")
+def list_system_fonts():
+    """System fonts present on this computer (never bundled). keys match shared/systemFonts.ts."""
+    return {"fonts": sorted(system_fonts.found())}
+
+
+@router.get("/system/file/{key}")
+def system_font_file(key: str):
+    path = system_fonts.found().get(key)
+    if not path:
+        raise HTTPException(404, "Font not installed on this computer")
+    return FileResponse(path)
 
 
 @router.get("/user")

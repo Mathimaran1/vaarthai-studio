@@ -44,6 +44,9 @@ export const TEXT_TEMPLATE_PRESETS: TextTemplatePreset[] = [
   { key: 'label-red', group: 'Labels', label: 'Red label', template: 'keyword', data: { word: 'Your text', box: '#e3191b', text: '#ffffff' } },
   { key: 'label-mint', group: 'Labels', label: 'Mint label', template: 'keyword', data: { word: 'Your text', box: '#3ee0b5', text: '#0e0e11' } },
   { key: 'label-dark', group: 'Labels', label: 'Dark label', template: 'keyword', data: { word: 'Your text', box: '#111114', text: '#ffffff' } },
+  // A solid bar to hide a word (the text is the same colour as the bar; type more or fewer blocks to change its width).
+  { key: 'censor-black', group: 'Labels', label: 'Censor bar', template: 'keyword', data: { word: '██████████', box: '#000000', text: '#000000' } },
+  { key: 'censor-white', group: 'Labels', label: 'Censor bar (white)', template: 'keyword', data: { word: '██████████', box: '#ffffff', text: '#ffffff' } },
 ];
 
 export const presetByKey = (key: string) => TEXT_TEMPLATE_PRESETS.find((p) => p.key === key);

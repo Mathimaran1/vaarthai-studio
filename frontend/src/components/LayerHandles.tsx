@@ -5,9 +5,13 @@ import { useEffect, useRef } from 'react';
 import { animatedProps, DEFAULT_CHROMA, visualLayersAt, type VisualLayer } from '../../../shared/layers.ts';
 
 type CropSide = 'cropL' | 'cropT' | 'cropR' | 'cropB';
+import { frameRangeAt, frameShift, normFrame } from '../../../shared/compositor.ts';
 import { setProp } from '../lib/layerOps';
+import { editedFrameAt, editFrameAt, fmtRange } from '../lib/frameRanges';
+import { clipOverflow, mainClipAt, shiftedFrame } from './MainFrame';
 import { useEditor } from '../store/editorStore';
 import { beginGesture, endGesture, useProjectStore } from '../store/projectStore';
+import { axisLock, posTip } from '../lib/stackOps';
 
 /** Stable empty list so store selectors don't return a new array each call. */
 const NONE: never[] = [];
@@ -29,9 +33,12 @@ export default function LayerHandles({ frameW, frameH }: { frameW: number; frame
   const update = useProjectStore((s) => s.update);
   const time = useEditor((s) => s.time);
   const selection = useEditor((s) => s.selection);
+  const mainFrames = useProjectStore((s) => (selection?.kind === 'video' ? s.project?.videoTrack.find((c) => c.id === selection.id)?.frames : undefined));
   const select = useEditor((s) => s.select);
   const pickKey = useEditor((s) => s.pickKey);
   const cropMode = useEditor((s) => s.cropMode);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const mainDrag = useRef<{ id: string; t: number; px: number; py: number; sx: number; sy: number; moved: boolean } | null>(null);
   const drag = useRef<{ id: string; mode: 'move' | 'scale' | CropSide; px: number; py: number; x: number; y: number; w: number; h: number; s: number; crop: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -73,7 +80,21 @@ export default function LayerHandles({ frameW, frameH }: { frameW: number; frame
       return Math.abs(px - b.cx) <= b.w / 2 && Math.abs(py - b.cy) <= b.h / 2;
     });
     if (!hit) {
-      select(null);
+      // Empty spot on the video: select the main clip under the playhead and drag its picture.
+      const p = useProjectStore.getState().project;
+      const c = p && !p.tracks?.video?.hidden ? mainClipAt(p, time) : undefined;
+      if (!c) {
+        select(null);
+        return;
+      }
+      select({ kind: 'video', id: c.id });
+      if (!p!.tracks?.video?.locked) {
+        // Edits the framed range under the playhead, else the whole-clip frame.
+        const f0 = editedFrameAt(c, time);
+        const ov = clipOverflow(p!, c, f0);
+        mainDrag.current = { id: c.id, t: time, px: e.clientX, py: e.clientY, sx: frameShift(f0, 'x', ov), sy: frameShift(f0, 'y', ov), moved: false };
+        try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      }
       return;
     }
     select({ kind: 'layer', id: hit.id });
@@ -81,14 +102,30 @@ export default function LayerHandles({ frameW, frameH }: { frameW: number; frame
   };
 
   const onMove = (e: React.PointerEvent) => {
+    const m = mainDrag.current;
+    if (m) {
+      let dx = (e.clientX - m.px) / frameW;
+      let dy = (e.clientY - m.py) / frameH;
+      if (!m.moved && Math.hypot(dx * frameW, dy * frameH) < 3) return;
+      if (e.shiftKey) ({ dx, dy } = axisLock(dx, dy));
+      if (!m.moved) { m.moved = true; beginGesture(); }
+      update((p) => editFrameAt(p, m.id, m.t, (f, c) => shiftedFrame(p, c, 'y', m.sy + dy, shiftedFrame(p, c, 'x', m.sx + dx, f))));
+      return;
+    }
     const d = drag.current;
     if (!d) return;
-    const dx = (e.clientX - d.px) / frameW;
-    const dy = (e.clientY - d.py) / frameH;
+    let dx = (e.clientX - d.px) / frameW;
+    let dy = (e.clientY - d.py) / frameH;
     if (!d.moved && Math.hypot(dx * frameW, dy * frameH) < 3) return;
     if (!d.moved) {
       d.moved = true;
       beginGesture();
+    }
+    if (d.mode === 'move') {
+      if (e.shiftKey) ({ dx, dy } = axisLock(dx, dy)); // Shift = horizontal or vertical only
+      const r = rootRef.current?.getBoundingClientRect();
+      const ratio = useProjectStore.getState().project?.ratio ?? '9:16';
+      if (r) useEditor.getState().set({ dragTip: { x: (e.clientX - r.left) / frameW, y: (e.clientY - r.top) / frameH, text: posTip(d.x + dx, d.y + dy, ratio) } });
     }
     update((p) => ({
       ...p,
@@ -108,10 +145,41 @@ export default function LayerHandles({ frameW, frameH }: { frameW: number; frame
     }));
   };
   const onUp = () => {
-    if (drag.current?.moved) endGesture();
+    if (drag.current?.moved || mainDrag.current?.moved) endGesture();
     drag.current = null;
+    mainDrag.current = null;
+    if (useEditor.getState().dragTip) useEditor.getState().set({ dragTip: null });
   };
 
+  // Wheel / trackpad pinch over the video zooms the selected main clip (one undo step per burst).
+  const mainSel = selection?.kind === 'video' ? selection.id : null;
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !mainSel) return;
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const onWheel = (e: WheelEvent) => {
+      const p = useProjectStore.getState().project;
+      const c = p?.videoTrack.find((x) => x.id === mainSel);
+      if (!p || !c || p.tracks?.video?.locked) return;
+      e.preventDefault();
+      e.stopPropagation(); // not the player zoom
+      if (!idle) beginGesture();
+      clearTimeout(idle);
+      idle = setTimeout(() => { idle = undefined; endGesture(); }, 350);
+      const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015));
+      const t = useEditor.getState().time;
+      const s = Math.min(3, Math.max(1, (editedFrameAt(c, t)?.scale ?? 1) * k));
+      update((q) => editFrameAt(q, mainSel, t, (f) => normFrame({ ...f, scale: Math.round(s * 1000) / 1000 })));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      if (idle) { clearTimeout(idle); endGesture(); }
+    };
+  }, [mainSel, update]);
+
+  const hintRange = frameRangeAt(mainFrames, time);
+  const framingHint = hintRange ? `Framing ${fmtRange(hintRange)}` : 'Framing the whole clip';
   const b = sel ? boxOf(sel, time, frameW, frameH) : null;
   const cropping = !!(b && sel && sel.kind === 'media' && cropMode === sel.id && !lockedTrack(sel));
   const crop = b ? { l: b.a.cropL * b.w, t: b.a.cropT * b.h, r: b.a.cropR * b.w, bt: b.a.cropB * b.h } : null;
@@ -122,7 +190,10 @@ export default function LayerHandles({ frameW, frameH }: { frameW: number; frame
       onPointerDown={(e) => { e.stopPropagation(); begin(sel!, side, e); }} />
   );
   return (
-    <div className={`absolute inset-0 ${pickKey ? 'cursor-crosshair' : ''}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ touchAction: 'none' }}>
+    <div ref={rootRef} className={`absolute inset-0 ${pickKey ? 'cursor-crosshair' : mainSel ? 'cursor-move' : ''}`} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} style={{ touchAction: 'none' }}>
+      {mainSel && !pickKey && (
+        <div className="absolute left-1/2 -translate-x-1/2 bottom-2 rounded-md bg-black/70 text-white text-[11px] px-2 py-1 pointer-events-none whitespace-nowrap">{framingHint}: drag to move, scroll to zoom</div>
+      )}
       {pickKey && <div className="absolute left-2 right-2 top-2 rounded-md bg-black/75 text-white text-[11px] px-2 py-1 pointer-events-none text-center">Click the screen colour to key it out (Esc to cancel)</div>}
       {cropping && crop && (
         <div aria-hidden="false" className="absolute pointer-events-none border-2 border-dashed border-[#ffd34d]"

@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from config import DATA_DIR, FONTS_DIR
 from jobs import FriendlyError
-from routers import export, fonts, media, storytelling, system
+from routers import export, fonts, media, storytelling, system, timing
 
 app = FastAPI(title="Vaarthai Studio", version="1.0.0")
 
@@ -37,6 +37,7 @@ app.include_router(media.router)
 app.include_router(export.router)
 app.include_router(fonts.router)
 app.include_router(storytelling.router)
+app.include_router(timing.router)
 
 app.mount("/data", StaticFiles(directory=DATA_DIR), name="data")
 app.mount("/fonts", StaticFiles(directory=FONTS_DIR), name="fonts")

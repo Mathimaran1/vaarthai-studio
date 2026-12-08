@@ -7,7 +7,8 @@
     "@napi-rs/canvas": "^1.2.1"
   },
   "scripts": {
-    "test": "node snapshot.test.ts && node align.test.ts",
-    "samples": "node samples.ts"
+    "test": "node snapshot.test.ts && node align.test.ts && node front.test.ts && node textblend.test.ts && node stack.test.ts && node premiumStack.test.ts && node story.test.ts && node frame.test.ts",
+    "samples": "node samples.ts",
+    "style-review": "node style-review.ts"
   }
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import EphemeralBanner from '../components/EphemeralBanner';
 import { Dialog, Icons, Logo } from '../components/ui';
 import { systemCheck, type SystemCheck } from '../lib/api';
 import { deleteProject, listProjects } from '../lib/db';
@@ -88,6 +89,7 @@ export default function Home() {
 
   return (
     <div className="min-h-full bg-bg">
+      <EphemeralBanner />
       <header className="min-h-14 flex items-center gap-3 px-6 py-2 border-b border-line bg-bar flex-wrap">
         <Logo />
         <div className="flex-1" />

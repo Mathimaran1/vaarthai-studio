@@ -2,7 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import './index.css';
-import { registerCaptionFonts, useUserFonts } from './lib/fonts';
+import { registerCaptionFonts, useSystemFonts, useUserFonts } from './lib/fonts';
 import Home from './pages/Home';
 import Upload from './pages/Upload';
 import Editor from './pages/Editor';
@@ -16,6 +16,7 @@ if (import.meta.env.DEV) {
   });
 }
 void useUserFonts.getState().load();
+void useSystemFonts.getState().load();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -333,7 +333,10 @@ export function RulerMarkers({ zoom }: { zoom: number }) {
   const seek = useEditor((s) => s.seek);
   return (
     <>
-      {markers.map((m) => (
+      {markers.filter((m) => m.kind === 'beat').map((m) => (
+        <span key={m.id} aria-hidden="true" className="absolute top-0 z-10 w-px h-[7px] bg-mint/70 pointer-events-none" style={{ left: m.time * zoom }} />
+      ))}
+      {markers.filter((m) => m.kind !== 'beat').map((m) => (
         <button key={m.id} type="button" title={`B-roll: ${m.label} (right-click to remove)`} aria-label={`B-roll marker ${m.label} at ${formatShort(m.time)}`}
           onPointerDown={(e) => { e.stopPropagation(); if (e.button === 0) seek(m.time); }}
           onContextMenu={(e) => { e.preventDefault(); update((p) => ({ ...p, markers: (p.markers ?? []).filter((x) => x.id !== m.id) })); }}

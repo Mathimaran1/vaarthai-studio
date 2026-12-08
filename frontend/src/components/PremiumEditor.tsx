@@ -4,11 +4,13 @@
 import type { ReactNode } from 'react';
 import { PREMIUM_FONT_CHOICES, type Fill, type Preset } from '../../../shared/premiumPresets.ts';
 import { newPresetId } from '../lib/premium';
+import { restyleCaptions, setCaptionColor, unstackNote } from '../lib/stackStyle';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
 import type { Caption } from '../types';
 import { Icons, Segmented } from './ui';
+import SliderField, { type SliderFieldProps } from './SliderField';
 
 const field = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
@@ -20,16 +22,14 @@ const Color = ({ value, onChange, label }: { value: string; onChange: (v: string
     <input type="color" value={/^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : '#ffffff'} onChange={(e) => onChange(e.target.value)} className="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
   </label>
 );
-const Slider = ({ value, min, max, step, onChange, label, fmt }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; fmt?: (v: number) => string }) => (
-  <div className="flex items-center gap-2">
-    <input type="range" aria-label={label} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="flex-1 min-w-0" />
-    <span className="w-10 text-right tabular-nums text-muted">{fmt ? fmt(value) : value}</span>
-  </div>
-);
+const Slider = (p: SliderFieldProps) => <SliderField {...p} />;
+/** Em amounts (stroke, lift, tracking) are shown as % of the font size. */
+const EM = { unit: '%', scale: 100, title: '% of the font size: type a value, ↑ / ↓ (Shift = ×10)' };
 const Toggle = ({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) => (
   <button type="button" aria-pressed={on} onClick={() => onChange(!on)} className={`h-7 px-2.5 rounded-md text-xs ${on ? 'bg-sel text-mint' : 'bg-field text-muted hover:bg-hover'}`}>{label}</button>
 );
 
+const TEXT_COLOURS = ['#ffffff', '#ffd400', '#3ee0b5', '#ff4d4d', '#000000'];
 const SOFT_SHADOW = [{ x: 0, y: 0.04, blur: 0, color: 'rgba(0,0,0,0.35)' }, { x: 0, y: 0.08, blur: 0.28, color: 'rgba(0,0,0,0.6)' }];
 
 export default function PremiumEditor({ cap }: { cap: Caption }) {
@@ -42,6 +42,8 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
   const setP = (patch: Partial<Preset>) => updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, premium: { ...c.style.premium!, ...patch } } }));
   const fontKey = `${p.font} ${p.weight}${p.italic ? 'i' : ''}`;
   const fill = p.fill;
+  // Text colour: replaces the main fill (a gradient becomes this solid colour); keyword and top-line colours stay.
+  const setColour = (hex: string) => updateCaption(cap.id, (c) => setCaptionColor(c, hex));
 
   const save = () => {
     const copy: Preset = isUser ? p : { ...structuredClone(p), id: newPresetId(), name: p.name.endsWith(' copy') ? p.name : `${p.name} copy` };
@@ -58,6 +60,18 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           <input aria-label="Style name" value={p.name} onChange={(e) => setP({ name: e.target.value })} className={`${field} flex-1`} />
         ) : <span className="text-[13px] font-semibold flex-1">{p.name}</span>}
       </div>
+      <Row label="Colour">
+        <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Text colour">
+          {TEXT_COLOURS.map((hex) => (
+            <button key={hex} type="button" aria-label={`Text colour ${hex}`} aria-pressed={fill.type === 'solid' && fill.color.toLowerCase() === hex}
+              onClick={() => setColour(hex)} className="w-6 h-6 rounded-full" style={{ background: hex, boxShadow: fill.type === 'solid' && fill.color.toLowerCase() === hex ? '0 0 0 2px #3ee0b5' : 'inset 0 0 0 1px #3a3a42' }} />
+          ))}
+          <Color label="Custom text colour" value={fill.type === 'solid' ? fill.color : fill.stops[0][1]} onChange={setColour} />
+        </div>
+      </Row>
+      {p.layout === 'duo' && p.duo && (
+        <Row label="Top line colour"><Color label="Top line colour" value={p.duo.color} onChange={(v) => setP({ duo: { ...p.duo!, color: v } })} /></Row>
+      )}
       <Row label="Font">
         <select aria-label="Premium font" value={fontKey} className={field} onChange={(e) => {
           const [font, w] = [e.target.value.slice(0, e.target.value.lastIndexOf(' ')), e.target.value.slice(e.target.value.lastIndexOf(' ') + 1)];
@@ -66,11 +80,11 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           {PREMIUM_FONT_CHOICES.filter((k) => !k.startsWith('Tinos') && !k.startsWith('Instrument')).map((k) => <option key={k} value={k}>{k.endsWith('i') ? `${k.slice(0, -1)} Italic` : k}</option>)}
         </select>
       </Row>
-      <Row label="Size"><Slider label="Size (% of width)" value={p.sizePctOfWidth} min={3} max={20} step={0.1} onChange={(v) => setP({ sizePctOfWidth: v })} fmt={(v) => `${v.toFixed(1)}%`} /></Row>
+      <Row label="Size"><Slider label="Size (% of width)" value={p.sizePctOfWidth} min={3} max={20} step={0.1} onChange={(v) => setP({ sizePctOfWidth: v })} unit="%" title="% of the video width" /></Row>
       <Row label="Case">
         <div className="flex gap-1"><Toggle on={p.case === 'none'} onChange={() => setP({ case: 'none' })} label="Aa" /><Toggle on={p.case === 'upper'} onChange={() => setP({ case: 'upper' })} label="AA" /></div>
       </Row>
-      <Row label="Tracking"><Slider label="Letter spacing" value={p.tracking} min={-0.05} max={0.3} step={0.01} onChange={(v) => setP({ tracking: v })} fmt={(v) => v.toFixed(2)} /></Row>
+      <Row label="Tracking"><Slider label="Letter spacing" value={p.tracking} min={-0.05} max={0.3} step={0.01} onChange={(v) => setP({ tracking: v })} {...EM} /></Row>
       <Row label="Fill">
         <div className="flex items-center gap-1.5 flex-wrap">
           <Toggle on={fill.type === 'solid'} onChange={() => setP({ fill: { type: 'solid', color: fill.type === 'solid' ? fill.color : fill.stops[0][1] } })} label="Solid" />
@@ -85,7 +99,7 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
       <Row label="Stroke">
         <div className="flex items-center gap-2">
           <Color label="Stroke colour" value={p.stroke?.color ?? '#000000'} onChange={(v) => setP({ stroke: { widthEm: p.stroke?.widthEm ?? 0.1, color: v } })} />
-          <div className="flex-1"><Slider label="Stroke width" value={p.stroke?.widthEm ?? 0} min={0} max={0.3} step={0.01} onChange={(v) => setP({ stroke: v > 0 ? { widthEm: v, color: p.stroke?.color ?? '#000000' } : undefined })} fmt={(v) => v.toFixed(2)} /></div>
+          <div className="flex-1"><Slider label="Stroke width" value={p.stroke?.widthEm ?? 0} min={0} max={0.3} step={0.01} onChange={(v) => setP({ stroke: v > 0 ? { widthEm: v, color: p.stroke?.color ?? '#000000' } : undefined })} {...EM} /></div>
         </div>
       </Row>
       <Row label="Effects">
@@ -105,10 +119,10 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           {p.active.pill && <Color label="Pill colour" value={p.active.pill.color} onChange={(v) => setP({ active: { ...p.active, pill: { ...p.active.pill!, color: v } } })} />}
         </div>
       </Row>
-      <Row label="Pop size"><Slider label="Active word scale" value={p.active.scale ?? 1} min={1} max={1.3} step={0.01} onChange={(v) => setP({ active: { ...p.active, scale: v } })} fmt={(v) => `${Math.round(v * 100)}%`} /></Row>
-      <Row label="Lift"><Slider label="Active word lift" value={p.active.liftEm ?? 0} min={0} max={0.2} step={0.01} onChange={(v) => setP({ active: { ...p.active, liftEm: v } })} fmt={(v) => v.toFixed(2)} /></Row>
-      <Row label="Upcoming"><Slider label="Upcoming words opacity" value={p.upcomingOpacity ?? 1} min={0.15} max={1} step={0.01} onChange={(v) => setP({ upcomingOpacity: v >= 0.99 ? undefined : v })} fmt={(v) => `${Math.round(v * 100)}%`} /></Row>
-      <Row label="Keyword">
+      <Row label="Pop size"><Slider label="Active word scale" value={p.active.scale ?? 1} min={1} max={1.3} step={0.01} onChange={(v) => setP({ active: { ...p.active, scale: v } })} unit="%" scale={100} /></Row>
+      <Row label="Lift"><Slider label="Active word lift" value={p.active.liftEm ?? 0} min={0} max={0.2} step={0.01} onChange={(v) => setP({ active: { ...p.active, liftEm: v } })} {...EM} /></Row>
+      <Row label="Upcoming"><Slider label="Upcoming words opacity" value={p.upcomingOpacity ?? 1} min={0.15} max={1} step={0.01} onChange={(v) => setP({ upcomingOpacity: v >= 0.99 ? undefined : v })} unit="%" scale={100} /></Row>
+      <Row label="Keyword colour">
         <div className="flex items-center gap-1.5">
           <Toggle on={!!p.keyword} onChange={(v) => setP({ keyword: v ? { color: '#ffd60a', sizeMul: 1.2 } : undefined })} label="Highlight" />
           {p.keyword && <Color label="Keyword colour" value={p.keyword.color ?? '#ffffff'} onChange={(v) => setP({ keyword: { ...p.keyword!, color: v } })} />}
@@ -128,12 +142,13 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
             { value: 'right', label: <Icons.AlignR size={14} />, aria: 'Right' },
           ]} onChange={(align) => updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, align } }))} />
       </Row>
-      <Row label="Tilt"><Slider label="Rotation" value={p.rotateDeg ?? 0} min={-8} max={8} step={0.5} onChange={(v) => setP({ rotateDeg: v || undefined })} fmt={(v) => `${v}°`} /></Row>
+      <Row label="Tilt"><Slider label="Rotation" value={p.rotateDeg ?? 0} min={-8} max={8} step={0.5} onChange={(v) => setP({ rotateDeg: v || undefined })} unit="°" /></Row>
       <div className="flex gap-1.5 pt-1">
         <button type="button" className="btn-primary h-8 flex-1 text-xs" onClick={save}>{isUser ? 'Save style' : 'Save as my style'}</button>
         <button type="button" className="btn-secondary h-8 flex-1 text-xs" onClick={() => {
-          update((q) => ({ ...q, captions: q.captions.map((c) => ({ ...c, style: { ...c.style, premium: structuredClone(p) } })) }));
-          toast({ kind: 'success', text: 'Applied to all captions' });
+          let n = 0;
+          update((q) => { const r = restyleCaptions(q, 'all', (c) => ({ ...c, style: { ...c.style, premium: structuredClone(p) } })); n = r.unstacked; return r.project; });
+          toast({ kind: 'success', text: `Applied to all captions${unstackNote(n)}` });
         }}>Apply to all</button>
       </div>
       <button type="button" className="btn-icon h-8 text-xs text-muted" onClick={() => updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, premium: undefined } }))}>Use a simple style instead</button>

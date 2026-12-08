@@ -5,6 +5,7 @@
 // captions, time and frame size it produces the same pixels everywhere.
 
 import { TAMIL_FAMILY, familyFor, type Fill, type Preset } from './premiumPresets.ts';
+import { drawStack, stackBounds, type CaptionLine, type LineIn, type LineTiming } from './stack.ts';
 
 export type RenderWord = { text: string; start: number; end: number; emphasis?: boolean };
 export type RenderCaption = {
@@ -18,7 +19,13 @@ export type RenderCaption = {
   align?: 'left' | 'center' | 'right'; // lines align inside the maxWidth area (default centre)
   words?: RenderWord[];
   preset: Preset;
+  /** Stacked caption: each line drawn with its own font and position (shared/stack.ts); the preset is ignored. */
+  lines?: CaptionLine[];
+  lineTiming?: LineTiming;
+  lineIn?: LineIn;
+  numberPop?: CaptionLine;
 };
+const isStack = (c: RenderCaption): c is RenderCaption & { lines: CaptionLine[] } => !!c.lines?.length;
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -201,6 +208,8 @@ function fillStyleFor(ctx: Ctx, fill: Fill, w: LaidWord): string | CanvasGradien
 export type DrawOptions = {
   /** Draw the (blurred) video inside `rect` — used for the frosted glass card in the preview. */
   backdrop?: (ctx: Ctx, rect: { x: number; y: number; w: number; h: number; r: number }) => void;
+  /** Stacked captions: show every line fully (paused preview while editing). Export / playback: unset. */
+  allLines?: boolean;
 };
 
 /** Rounded box around a caption (glass card); null if the preset has none. */
@@ -216,6 +225,7 @@ export const isVisible = (c: RenderCaption, t: number) => t >= c.start && t < c.
 
 export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H: number, opts: DrawOptions = {}): void {
   if (!isVisible(c, t)) return;
+  if (isStack(c)) return drawStack(ctx, c, t, W, H, { allLines: opts.allLines });
   const p = c.preset;
   const L = layoutCaption(ctx, c, W, H);
   const words = timedWords(c);
@@ -375,7 +385,7 @@ export function drawCaptions(ctx: Ctx, captions: RenderCaption[], t: number, W: 
 export function drawFrostMask(ctx: Ctx, captions: RenderCaption[], t: number, W: number, H: number): boolean {
   let any = false;
   for (const c of captions) {
-    if (!isVisible(c, t) || !c.preset.box?.frost) continue;
+    if (!isVisible(c, t) || isStack(c) || !c.preset?.box?.frost) continue;
     const L = layoutCaption(ctx, c, W, H);
     const br = boxRect(c, L)!;
     ctx.save();
@@ -397,6 +407,7 @@ export function drawFrostMask(ctx: Ctx, captions: RenderCaption[], t: number, W:
 
 /** Caption bounds in frame px (for selection handles in the editor). */
 export function captionBounds(ctx: Ctx, c: RenderCaption, W: number, H: number) {
+  if (isStack(c)) return { ...stackBounds(ctx, c.lines, W, H), r: 0 };
   const L = layoutCaption(ctx, c, W, H);
   return boxRect(c, L) ?? { ...L.box, r: 0 };
 }

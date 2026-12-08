@@ -6,9 +6,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useEditor } from '../store/editorStore';
 import { beginGesture, endGesture, redo, undo, useHistory, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import { ADD_CAPTION_BLOCKED, addCaptionAtPlayhead, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
+import { ADD_CAPTION_BLOCKED, addCaptionAtPlayhead, addMusic, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
 import { PEAKS_PER_SECOND, usePeaks } from '../lib/peaks';
-import { MIN_CAPTION, addMusicAt, canAddCaptionAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
+import { MIN_CAPTION, canAddCaptionAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, neighbourEdges, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import { useFilmstrip } from '../lib/thumbs';
 import { useViewport } from '../lib/useViewport';
@@ -31,10 +31,10 @@ import type { EffectType, TransitionType } from '../../../shared/layers.ts';
 import { LayerRow, LayerTrackHead, MainTransitions, NewOverlayZone, ROW_H, ROW_H_COMPACT, RulerMarkers } from './LayerRows';
 
 type DragState =
-  | { kind: 'cap-move' | 'cap-start' | 'cap-end'; id: string; px: number; orig: Caption; moved: boolean; bounds?: { min: number; max: number } }
+  | { kind: 'cap-move' | 'cap-start' | 'cap-end'; id: string; px: number; orig: Caption; moved: boolean; bounds?: { min: number; max: number; prevEnd?: number; nextStart?: number } }
   | { kind: 'clip-trim-in' | 'clip-trim-out'; id: string; px: number; orig: Clip; moved: boolean }
   | { kind: 'clip-move'; id: string; px: number; orig: Clip; moved: boolean; dx: number }
-  | { kind: 'mus-move' | 'mus-in' | 'mus-out'; id: string; px: number; orig: AudioClip; moved: boolean }
+  | { kind: 'mus-move' | 'mus-in' | 'mus-out' | 'mus-fade-in' | 'mus-fade-out'; id: string; px: number; orig: AudioClip; moved: boolean }
   | { kind: 'playhead' };
 
 export default function Timeline() {
@@ -45,6 +45,7 @@ export default function Timeline() {
   const zoom = useEditor((s) => s.zoom);
   const snap = useEditor((s) => s.snap);
   const selection = useEditor((s) => s.selection);
+  const group = useEditor((s) => s.group);
   const set = useEditor((s) => s.set);
   const seek = useEditor((s) => s.seek);
   const select = useEditor((s) => s.select);
@@ -87,7 +88,9 @@ export default function Timeline() {
   const drag = useRef<DragState | null>(null);
   const [clipDrag, setClipDrag] = useState<{ id: string; dx: number } | null>(null);
   const duration = timelineDuration(project);
-  const width = Math.max(duration * zoom + 200, 400);
+  // Music past the video end stays visible (dimmed) without extending the project.
+  const musicEnd = project.musicTrack.reduce((a, c) => Math.max(a, c.trackStart + clipDur(c)), 0);
+  const width = Math.max(Math.max(duration, musicEnd) * zoom + 200, 400);
   const tracks: Tracks = project.tracks || {};
   const flags = (k: keyof Tracks): TrackFlags => tracks[k] || {};
   const setFlag = (k: keyof Tracks, f: keyof TrackFlags) =>
@@ -171,7 +174,7 @@ export default function Timeline() {
     e.stopPropagation();
     if (track && flags(track).locked) return; // locked track: select only
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-    if (d.kind === 'cap-move' || d.kind === 'cap-start' || d.kind === 'cap-end') d.bounds = neighbourBounds(project.captions, d.id);
+    if (d.kind === 'cap-move' || d.kind === 'cap-start' || d.kind === 'cap-end') d.bounds = { ...neighbourBounds(project.captions, d.id), ...neighbourEdges(project.captions, d.id) };
     drag.current = d;
   };
 
@@ -203,13 +206,18 @@ export default function Timeline() {
         updateCaption(d.id, () => shiftCaption(d.orig, round(s - d.orig.start)));
         break;
       }
+      // Snapped onto the neighbour's edge: touch it exactly (not 0.05 s short, e.g. 5.95 for a next start of 6).
       case 'cap-start': {
-        const s = Math.min(d.orig.end - MIN_CAPTION, Math.max(d.bounds!.min, snapT(d.orig.start + dt, [d.orig.start])));
+        const raw = d.orig.start + dt, sn = snapT(raw, [d.orig.start]);
+        const min = d.bounds!.prevEnd !== undefined && sn !== raw && Math.abs(sn - d.bounds!.prevEnd) < 1e-6 ? sn : d.bounds!.min;
+        const s = Math.min(d.orig.end - MIN_CAPTION, Math.max(min, sn));
         updateCaption(d.id, () => retimeCaption(d.orig, s, d.orig.end));
         break;
       }
       case 'cap-end': {
-        const en = Math.max(d.orig.start + MIN_CAPTION, Math.min(d.bounds!.max, snapT(d.orig.end + dt, [d.orig.end])));
+        const raw = d.orig.end + dt, sn = snapT(raw, [d.orig.end]);
+        const max = d.bounds!.nextStart !== undefined && sn !== raw && Math.abs(sn - d.bounds!.nextStart) < 1e-6 ? sn : d.bounds!.max;
+        const en = Math.max(d.orig.start + MIN_CAPTION, Math.min(max, sn));
         updateCaption(d.id, () => retimeCaption(d.orig, d.orig.start, en));
         break;
       }
@@ -242,6 +250,14 @@ export default function Timeline() {
         const m = project.media.find((x) => x.id === d.orig.mediaId);
         const out = Math.min(m?.duration ?? d.orig.out, Math.max(d.orig.in + 0.2, d.orig.out + dt));
         update((p) => ({ ...p, musicTrack: p.musicTrack.map((c) => (c.id === d.id ? { ...c, out: round(out) } : c)) }));
+        break;
+      }
+      case 'mus-fade-in':
+      case 'mus-fade-out': {
+        const key = d.kind === 'mus-fade-in' ? 'fadeIn' : 'fadeOut';
+        const v = (d.orig[key] ?? 0) + (d.kind === 'mus-fade-in' ? dt : -dt);
+        const f = Math.round(Math.min(5, clipDur(d.orig), Math.max(0, v)) * 10) / 10;
+        update((p) => ({ ...p, musicTrack: p.musicTrack.map((c) => (c.id === d.id ? { ...c, [key]: f } : c)) }));
         break;
       }
     }
@@ -309,7 +325,7 @@ export default function Timeline() {
     const m = project.media.find((x) => x.id === id);
     if (!m) return;
     const t = timeAt(e.clientX);
-    if (track === 'music' && m.kind === 'audio') update((p) => addMusicAt(p, m, t));
+    if (track === 'music' && m.kind === 'audio') addMusic(m, t);
     else if (track === 'video' && m.kind !== 'audio') update((p) => insertMediaAt(p, m, t));
   };
 
@@ -323,7 +339,7 @@ export default function Timeline() {
       if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
       const t = Math.max(0, timeAt(x));
       if (m.kind === 'audio') {
-        if (!flags('music').locked) update((p) => addMusicAt(p, m, t));
+        if (!flags('music').locked) addMusic(m, t);
         return;
       }
       const main = sc.querySelector('[data-main-row]')?.getBoundingClientRect();
@@ -463,7 +479,7 @@ export default function Timeline() {
             {/* Captions track */}
             <div className={`relative ${flags('captions').hidden ? 'opacity-40' : ''}`} style={{ height: capRowH }} onPointerDown={emptyClick}>
               {project.captions.map((c) => {
-                const on = sel('caption', c.id);
+                const on = sel('caption', c.id) || (group.length > 1 && group.includes(c.id)); // Ctrl+A: every selected caption is lit
                 const overlaps = clashing.has(c.id);
                 return (
                   <div key={c.id} role="button" tabIndex={0} aria-label={`Caption ${formatShort(c.start)}: ${c.text.replace(/\n/g, ' ')}`}
@@ -542,8 +558,30 @@ export default function Timeline() {
                     style={{ left: c.trackStart * zoom, width: Math.max(6, clipDur(c) * zoom - 2), height: ROW.music }}>
                     {m && <Waveform media={m} clip={c} zoom={zoom} width={Math.max(6, clipDur(c) * zoom - 2)} color="rgba(196,180,255,0.45)" tall />}
                     <Icons.Audio size={12} className="mr-1 shrink-0 relative" /><span className="truncate pointer-events-none relative">{m?.name} · {Math.round(c.volume * 100)}%</span>
+                    {/* Fade ramps: darkened triangles at the start / end. */}
+                    {(c.fadeIn ?? 0) > 0 && (
+                      <svg aria-hidden="true" className="absolute left-0 top-0 pointer-events-none" width={c.fadeIn! * zoom} height={ROW.music} preserveAspectRatio="none" viewBox="0 0 1 1">
+                        <polygon points="0,0 1,0 0,1" fill="rgba(0,0,0,0.45)" /><line x1="0" y1="1" x2="1" y2="0" stroke="#e4dcfb" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+                      </svg>
+                    )}
+                    {(c.fadeOut ?? 0) > 0 && (
+                      <svg aria-hidden="true" className="absolute right-0 top-0 pointer-events-none" width={c.fadeOut! * zoom} height={ROW.music} preserveAspectRatio="none" viewBox="0 0 1 1">
+                        <polygon points="0,0 1,0 1,1" fill="rgba(0,0,0,0.45)" /><line x1="0" y1="0" x2="1" y2="1" stroke="#e4dcfb" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+                      </svg>
+                    )}
+                    {/* Past the video end: not exported. */}
+                    {videoEnd > 0 && c.trackStart + clipDur(c) > videoEnd && (
+                      <div aria-hidden="true" title="Past the end of the video: not exported" className="absolute top-0 bottom-0 right-0 bg-black/55 pointer-events-none"
+                        style={{ left: Math.max(0, (videoEnd - c.trackStart) * zoom) }} />
+                    )}
                     {!flags('music').locked && (
                       <>
+                        <span aria-hidden="true" title="Drag to set the fade in" className="absolute top-0 w-[8px] h-[8px] rounded-full bg-[#e4dcfb] cursor-ew-resize z-[1]"
+                          style={{ left: Math.min((c.fadeIn ?? 0) * zoom, Math.max(0, clipDur(c) * zoom - 16)) + 4 }}
+                          onPointerDown={(e) => { select({ kind: 'music', id: c.id }); startDrag(e, { kind: 'mus-fade-in', id: c.id, px: e.clientX, orig: c, moved: false }, 'music'); }} />
+                        <span aria-hidden="true" title="Drag to set the fade out" className="absolute top-0 w-[8px] h-[8px] rounded-full bg-[#e4dcfb] cursor-ew-resize z-[1]"
+                          style={{ right: Math.min((c.fadeOut ?? 0) * zoom, Math.max(0, clipDur(c) * zoom - 16)) + 4 }}
+                          onPointerDown={(e) => { select({ kind: 'music', id: c.id }); startDrag(e, { kind: 'mus-fade-out', id: c.id, px: e.clientX, orig: c, moved: false }, 'music'); }} />
                         <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[6px] cursor-ew-resize hover:bg-white/30"
                           onPointerDown={(e) => { select({ kind: 'music', id: c.id }); startDrag(e, { kind: 'mus-in', id: c.id, px: e.clientX, orig: c, moved: false }, 'music'); }} />
                         <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-[6px] cursor-ew-resize hover:bg-white/30"

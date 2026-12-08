@@ -11,6 +11,7 @@ import { formatShort } from '../lib/time';
 import type { Ratio } from '../types';
 import { captionTextStyle } from './CaptionOverlay';
 import { Check, Dialog, Icons, ProgressBar, Segmented } from './ui';
+import { isCanvasCaption } from '../lib/premium';
 
 type Res = '720p' | '1080p' | '4K';
 export const DIMS: Record<Ratio, Record<Res, [number, number]>> = {
@@ -25,10 +26,20 @@ export function estimateMB(seconds: number, res: Res, fps: 30 | 60): number {
   return Math.max(1, Math.round((seconds * (v + 0.192)) / 8));
 }
 
+const dB = (v: number) => v.toFixed(1).replace('-', '−');
+
+/** "Loudness −19.8 → −14.0 LUFS · peak −1.2 dBTP" */
+export function loudnessLine(l: NonNullable<ExportResult['loudness']>): string {
+  return `Loudness ${dB(l.before.I)} → ${dB(l.after.I)} LUFS · peak ${dB(l.after.TP)} dBTP`;
+}
+
 export default function ExportDialog() {
   const project = useProjectStore((s) => s.project)!;
   const set = useEditor((s) => s.set);
   const defaults = useSettings((s) => s.defaults);
+  const audio = useSettings((s) => s.exportAudio);
+  const setAudio = useSettings((s) => s.setExportAudio);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [name, setName] = useState(project.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'my-video');
   const [res, setRes] = useState<Res>(defaults.exportQuality);
   const [fps, setFps] = useState<30 | 60>(defaults.exportFps);
@@ -36,7 +47,7 @@ export default function ExportDialog() {
   const [srt, setSrt] = useState(true);
   const [txt, setTxt] = useState(false);
   const [mode, setMode] = useState<'quality' | 'fast'>('quality');
-  const hasPremium = project.captions.some((c) => c.style.premium);
+  const hasPremium = project.captions.some(isCanvasCaption);
   const [state, setState] = useState<{ jobId: string; progress: number; eta: number | null } | null>(null);
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,12 +66,17 @@ export default function ExportDialog() {
   async function run() {
     setError(null);
     setResult(null);
+    setWarnings([]);
     try {
-      const { jobId } = await startExport({ project, resolution: res, fps, burnIn: burn, extras: { srt, txt }, fileName: name, mode });
+      const { jobId } = await startExport({ project, resolution: res, fps, burnIn: burn, extras: { srt, txt }, fileName: name, mode,
+        audio: { normalize: audio.normalize, cleanup: audio.cleanup, strong: !!audio.strong } });
       setState({ jobId, progress: 0, eta: null });
       abort.current = new AbortController();
       const job = await pollJob<ExportResult>(jobId, (j) => setState({ jobId, progress: j.progress, eta: j.eta }), abort.current.signal, 700);
-      if (job.status === 'done' && job.result) setResult(job.result);
+      if (job.status === 'done' && job.result) {
+        setResult(job.result);
+        setWarnings(job.warnings || []);
+      }
       else if (job.status === 'error') setError(job.error?.message || 'Export failed');
     } catch (e) {
       if (!(e instanceof ApiError && e.code === 'aborted')) setError(e instanceof Error ? e.message : 'Export failed');
@@ -119,6 +135,18 @@ export default function ExportDialog() {
         )}
         <Check checked={srt} onChange={setSrt}>Also download captions as .srt</Check>
         <Check checked={txt} onChange={setTxt}>Also download captions as .txt</Check>
+        <span className="font-semibold pt-1">Audio</span>
+        <Check checked={audio.normalize} onChange={(v) => setAudio({ normalize: v })}>Normalise loudness (−14 LUFS, for Instagram / YouTube)</Check>
+        <Check checked={audio.cleanup} onChange={(v) => setAudio({ cleanup: v })}>Clean up the voice (removes hiss and background noise)</Check>
+        {audio.cleanup && (
+          <div role="radiogroup" aria-label="Clean-up strength" className="flex items-center gap-2 pl-6">
+            {([['Light', false], ['Strong', true]] as const).map(([label, strong]) => (
+              <button key={label} type="button" role="radio" aria-checked={!!audio.strong === strong} onClick={() => setAudio({ strong })}
+                className={`h-7 px-3 rounded-md text-xs ${!!audio.strong === strong ? 'bg-sel text-mint font-semibold' : 'bg-field hover:bg-hover text-muted'}`}>{label}</button>
+            ))}
+            <span className="text-faint text-xs">{audio.strong ? 'For noisy rooms and phone recordings. Can sound slightly processed.' : 'Gentle: fine for most recordings.'}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex justify-between text-muted bg-[#141418] rounded-[10px] px-3.5 py-3 flex-wrap gap-2">
@@ -142,6 +170,8 @@ export default function ExportDialog() {
             {result.srt && <a href={result.srt} download className="btn-outline h-10 px-4 no-underline">.srt</a>}
             {result.txt && <a href={result.txt} download className="btn-outline h-10 px-4 no-underline">.txt</a>}
           </div>
+          {result.loudness && <span className="text-muted text-xs tabular-nums">{loudnessLine(result.loudness)}</span>}
+          {warnings.map((w) => <span key={w} className="text-[#ffd59a] text-xs">{w}</span>)}
         </div>
       )}
 

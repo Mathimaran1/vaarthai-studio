@@ -33,7 +33,8 @@ export const easeInOutCubic = (p: number) => { const x = clamp01(p); return x < 
 // Masks (path centred on 0,0 with box size bw×bh)
 // ---------------------------------------------------------------------------
 
-function edgePoints(edge: Edge, bw: number, bh: number, k: number): [number, number][] {
+function edgePoints(edge: Edge, bw: number, bh: number, k: number, t = 0): [number, number][] {
+  const phase = edge.type === 'wave' ? (edge.speed ?? 0) * t : 0; // in wavelengths
   const amp = edge.amplitude * k;
   const wl = Math.max(20, edge.wavelength * k);
   const sign = edge.side === 'bottom' ? 1 : -1;
@@ -43,7 +44,7 @@ function edgePoints(edge: Edge, bw: number, bh: number, k: number): [number, num
   for (let i = 0; i <= steps; i++) {
     const x = -bw / 2 + (bw * i) / steps;
     let off = 0;
-    if (edge.type === 'wave') off = amp * (1 + Math.sin((2 * Math.PI * (x + bw / 2)) / wl)); // 0..2amp, inside the box
+    if (edge.type === 'wave') off = amp * (1 + Math.sin((2 * Math.PI * (x + bw / 2)) / wl - 2 * Math.PI * phase)); // 0..2amp, inside the box
     else if (edge.type === 'torn') off = amp * 2 * rand(7, Math.floor(i / 2)) * (i % 2 ? 1 : 0.55);
     pts.push([x, base - sign * off]);
   }
@@ -51,7 +52,7 @@ function edgePoints(edge: Edge, bw: number, bh: number, k: number): [number, num
 }
 
 /** Trace the mask outline into the current path. */
-export function maskPath(ctx: Ctx, mask: Mask | undefined, bw: number, bh: number, k: number): void {
+export function maskPath(ctx: Ctx, mask: Mask | undefined, bw: number, bh: number, k: number, t = 0): void {
   ctx.beginPath();
   if (mask?.shape === 'circle') {
     ctx.ellipse(0, 0, Math.min(bw, bh) / 2, Math.min(bw, bh) / 2, 0, 0, Math.PI * 2);
@@ -90,7 +91,7 @@ export function maskPath(ctx: Ctx, mask: Mask | undefined, bw: number, bh: numbe
     ctx.rect(-bw / 2, -bh / 2, bw, bh);
     return;
   }
-  const pts = edgePoints(e, bw, bh, k);
+  const pts = edgePoints(e, bw, bh, k, t);
   if (e.side === 'bottom') {
     ctx.moveTo(-bw / 2, -bh / 2);
     ctx.lineTo(bw / 2, -bh / 2);
@@ -104,9 +105,9 @@ export function maskPath(ctx: Ctx, mask: Mask | undefined, bw: number, bh: numbe
 }
 
 /** Divider stroke along the masked edge (e.g. the red wave under a split-top overlay). */
-export function strokeEdge(ctx: Ctx, edge: Edge, bw: number, bh: number, k: number): void {
+export function strokeEdge(ctx: Ctx, edge: Edge, bw: number, bh: number, k: number, t = 0): void {
   if (edge.thickness <= 0) return;
-  const pts = edgePoints(edge, bw, bh, k);
+  const pts = edgePoints(edge, bw, bh, k, t);
   ctx.beginPath();
   pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
   ctx.lineWidth = edge.thickness * k;
@@ -124,7 +125,19 @@ export function strokeEdge(ctx: Ctx, edge: Edge, bw: number, bh: number, k: numb
 export function effectFilter(effects: Effect[] | undefined, blurPx: number): string {
   const parts: string[] = [];
   if (blurPx > 0.3) parts.push(`blur(${blurPx.toFixed(1)}px)`);
-  for (const e of effects ?? []) if (e.type === 'bw') parts.push(`grayscale(${clamp01(e.amount)})`);
+  for (const e of effects ?? []) {
+    const a = clamp01(e.amount);
+    switch (e.type) {
+      case 'bw': parts.push(`grayscale(${a})`); break;
+      case 'vivid': parts.push(`saturate(${(1 + 0.8 * a).toFixed(3)}) contrast(${(1 + 0.15 * a).toFixed(3)})`); break;
+      case 'moody': parts.push(`contrast(${(1 + 0.25 * a).toFixed(3)}) brightness(${(1 - 0.18 * a).toFixed(3)}) saturate(${(1 - 0.3 * a).toFixed(3)})`); break;
+      case 'faded': parts.push(`contrast(${(1 - 0.25 * a).toFixed(3)}) brightness(${(1 + 0.1 * a).toFixed(3)}) saturate(${(1 - 0.25 * a).toFixed(3)})`); break;
+      case 'cinema': parts.push(`contrast(${(1 + 0.2 * a).toFixed(3)}) saturate(${(1 - 0.1 * a).toFixed(3)}) sepia(${(0.12 * a).toFixed(3)}) brightness(${(1 - 0.05 * a).toFixed(3)})`); break;
+      case 'brighten': parts.push(`brightness(${(1 + 0.6 * a).toFixed(3)})`); break;
+      case 'contrast': parts.push(`contrast(${(1 + 0.8 * a).toFixed(3)})`); break;
+      case 'saturate': parts.push(`saturate(${(1 + 1.5 * a).toFixed(3)})`); break;
+    }
+  }
   return parts.length ? parts.join(' ') : 'none';
 }
 
@@ -261,6 +274,8 @@ export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: Fra
   const k = W / 1080;
   const mid = 1 - Math.abs(2 * p - 1); // 0 → 1 → 0
   switch (type) {
+    case 'pop': case 'slideup': case 'slidedown': case 'slideleft': case 'slideright':
+    case 'wipeleft': case 'wiperight': case 'wipeup': case 'wipedown': case 'circle': case 'open': case 'blurin': // overlay-only entrances: a cut between clips just dissolves
     case 'dissolve':
       A(ctx, {});
       B(ctx, { alpha: easeInOutCubic(p) });
@@ -339,16 +354,27 @@ export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: Fra
 }
 
 /** How an overlay/text layer looks while it transitions in (p: 0→1) or out (p: 1→0). */
+/** Clip shapes a layer is revealed through (overlay-only entrances). */
+export type RevealKind = 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open';
+
 export function layerTransition(type: TransitionType, p: number, W: number, seed: number) {
   const q = easeOutCubic(p);
   const k = W / 1080;
-  const r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0 };
+  const r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, reveal: null as null | { kind: RevealKind; q: number } };
   switch (type) {
     case 'dissolve': r.alpha = q; break;
     case 'flash': r.alpha = q; r.flash = 1 - Math.abs(2 * p - 1); break;
     case 'lightleak': r.alpha = q; r.leak = 1 - Math.abs(2 * p - 1); break;
     case 'zoomin': r.scale = 0.6 + 0.4 * q; r.alpha = Math.min(1, p * 2); r.blur = 24 * k * (1 - q); break;
     case 'zoomout': r.scale = 1.5 - 0.5 * q; r.alpha = q; r.blur = 24 * k * (1 - q); break;
+    case 'pop': { const c = 1.70158, b = p - 1; r.scale = 0.5 + 0.5 * (1 + (c + 1) * b * b * b + c * b * b); r.alpha = Math.min(1, p * 3); break; }
+    case 'slideup': r.dy = 0.8 * W * (1 - q); r.alpha = Math.min(1, p * 3); break;
+    case 'slidedown': r.dy = -0.8 * W * (1 - q); r.alpha = Math.min(1, p * 3); break;
+    case 'wipeleft': case 'wiperight': case 'wipeup': case 'wipedown': case 'circle': case 'open':
+      r.reveal = { kind: type, q: easeInOutCubic(p) }; r.alpha = p; break; // media layers clip to the shape (alpha is only used by text, which fades)
+    case 'blurin': r.blur = 40 * k * (1 - q); r.alpha = Math.min(1, p * 2.5); break;
+    case 'slideleft': r.dx = W * (1 - q); break;
+    case 'slideright': r.dx = -W * (1 - q); break;
     case 'whipleft': r.dx = W * (1 - q); r.blur = 30 * k * (1 - q); break;
     case 'whipright': r.dx = -W * (1 - q); r.blur = 30 * k * (1 - q); break;
     case 'shake': { const i = Math.floor(p * 18); const a = 0.03 * W * (1 - q); r.dx = (rand(seed, i) - 0.5) * 2 * a; r.dy = (rand(seed + 1, i) - 0.5) * 2 * a; r.alpha = Math.min(1, p * 3); break; }

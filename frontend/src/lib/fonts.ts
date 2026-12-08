@@ -4,7 +4,7 @@
 
 import { create } from 'zustand';
 
-export type FontGroup = 'My fonts' | 'Bold' | 'Display' | 'Fun' | 'Clean' | 'Rounded';
+export type FontGroup = 'My fonts' | 'Bold' | 'Display' | 'Serif' | 'Fun' | 'Clean' | 'Rounded' | 'System fonts';
 export type FontInfo = { family: string; file: string; weight: number; tamil: boolean; group: FontGroup };
 
 export const CAPTION_FONTS: FontInfo[] = [
@@ -24,6 +24,9 @@ export const CAPTION_FONTS: FontInfo[] = [
   { family: 'Permanent Marker', file: 'PermanentMarker-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
   { family: 'Pacifico', file: 'Pacifico-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
   { family: 'Kaushan Script', file: 'KaushanScript-Regular.ttf', weight: 400, tamil: false, group: 'Fun' },
+  { family: 'Tinos', file: 'Tinos-Regular.ttf', weight: 400, tamil: false, group: 'Serif' },
+  { family: 'Tinos Italic', file: 'Tinos-Italic.ttf', weight: 400, tamil: false, group: 'Serif' },
+  { family: 'Gelasio', file: 'Gelasio-Regular.ttf', weight: 400, tamil: false, group: 'Serif' },
   { family: 'Inter', file: 'Inter-ExtraBold.ttf', weight: 800, tamil: false, group: 'Clean' },
   { family: 'Mukta Malar', file: 'MuktaMalar-ExtraBold.ttf', weight: 800, tamil: true, group: 'Rounded' },
   { family: 'Baloo Thambi 2', file: 'BalooThambi2-ExtraBold.ttf', weight: 800, tamil: true, group: 'Rounded' },
@@ -31,7 +34,7 @@ export const CAPTION_FONTS: FontInfo[] = [
   { family: 'Catamaran', file: 'Catamaran-ExtraBold.ttf', weight: 800, tamil: true, group: 'Rounded' },
 ];
 
-export const FONT_GROUPS: FontGroup[] = ['My fonts', 'Bold', 'Display', 'Fun', 'Clean', 'Rounded'];
+export const FONT_GROUPS: FontGroup[] = ['My fonts', 'Bold', 'Display', 'Serif', 'Fun', 'Clean', 'Rounded', 'System fonts'];
 export const TAMIL_FALLBACK = 'Mukta Malar';
 export const TAMIL_RE = /[஀-௿]/;
 
@@ -111,5 +114,34 @@ export const useUserFonts = create<{
     byFamily.delete(family);
     registerUserFonts(fonts);
     set({ fonts });
+  },
+}));
+
+// ---------------------------------------------------------------------------
+// System fonts (Times New Roman, Impact): only when installed on this computer. Never bundled;
+// the local backend serves the installed file so preview and export use the same outlines.
+// ---------------------------------------------------------------------------
+
+const SYSTEM_CAPTION = [{ key: 'Times New Roman 400', family: 'Times New Roman' }, { key: 'Impact 400', family: 'Impact' }];
+
+export const useSystemFonts = create<{ fonts: FontInfo[]; keys: string[]; load: () => Promise<string[]> }>()((set) => ({
+  fonts: [],
+  keys: [],
+  load: async () => {
+    const r = await fetch('/api/fonts/system').catch(() => null);
+    const keys: string[] = r && r.ok ? (await r.json()).fonts : [];
+    const fonts: FontInfo[] = SYSTEM_CAPTION.filter((f) => keys.includes(f.key))
+      .map((f) => ({ family: f.family, file: '', weight: 400, tamil: false, group: 'System fonts' as const }));
+    let el = document.getElementById('vs-system-fonts');
+    if (!el) {
+      el = document.createElement('style');
+      el.id = 'vs-system-fonts';
+      document.head.appendChild(el);
+    }
+    el.textContent = SYSTEM_CAPTION.filter((f) => keys.includes(f.key))
+      .map((f) => `@font-face{font-family:'${f.family}';src:url('/api/fonts/system/file/${encodeURIComponent(f.key)}');font-weight:400;font-style:normal;font-display:swap;}`).join('\n');
+    for (const f of fonts) byFamily.set(f.family, f);
+    set({ fonts, keys });
+    return keys;
   },
 }));

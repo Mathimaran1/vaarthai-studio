@@ -72,6 +72,16 @@ describe('word timing', () => {
     expect(setCaptionText(fixed, 'just two').words!.map((w) => w.text)).toEqual(['just', 'two']);
     expect(fixCaptionWords(fixed)).toBe(fixed); // fine timings: same object
   });
+
+  it('re-spreads a zero-length word stuck at the caption end', () => {
+    const c = cap('z', 'Innaikki\nadhe thappa\ndhaan', 4.752, 6.297, [
+      { text: 'Innaikki', start: 4.752, end: 5.138 }, { text: 'adhe', start: 5.138, end: 5.718 },
+      { text: 'thappa', start: 5.718, end: 6.297 }, { text: 'dhaan', start: 6.297, end: 6.297 }]);
+    const ws = fixCaptionWords(c).words!;
+    expect(ws[3].start).toBeLessThan(c.end);
+    ws.forEach((w) => expect(w.end - w.start).toBeGreaterThanOrEqual(MIN_WORD - 0.001));
+    expect(ws[3].end).toBe(c.end);
+  });
 });
 
 describe('clamp and add at the end', () => {
@@ -96,6 +106,24 @@ describe('clamp and add at the end', () => {
     const c = useProjectStore.getState().project!.captions[0];
     expect(c.start).toBe(9);
     expect(c.end).toBeLessThanOrEqual(10);
+  });
+  it('add caption inside back-to-back captions splits the one under the playhead (one undo step, styled like it, selected)', () => {
+    const a = { ...cap('a', 'first words here', 0, 3), style: { ...cap('a', 'x', 0, 1).style, color: '#ff00ff', size: 77 } };
+    useProjectStore.getState().load(project(10, [a, cap('b', 'second', 3, 6)]));
+    useEditor.setState({ time: 1.2, toasts: [], panel: 'captions', captionsTab: 'paste' });
+    expect(addCaptionAtPlayhead()).toBe(true);
+    const caps = useProjectStore.getState().project!.captions;
+    expect(caps.map((c) => [c.start, c.end])).toEqual([[0, 1.2], [1.2, 3], [3, 6]]);
+    expect(caps[0].text).toBe('first words here');
+    expect(caps[1]).toMatchObject({ text: 'New caption', style: { color: '#ff00ff', size: 77 } });
+    expect(useEditor.getState()).toMatchObject({ selection: { kind: 'caption', id: caps[1].id }, focusCaptionText: caps[1].id, captionsTab: 'list' });
+    // Too close to the edge: the split point keeps 0.3 s on both sides.
+    useEditor.setState({ time: 5.9 });
+    expect(addCaptionAtPlayhead()).toBe(true);
+    expect(useProjectStore.getState().project!.captions.slice(2).map((c) => [c.start, c.end])).toEqual([[3, 5.7], [5.7, 6]]);
+    undo();
+    undo();
+    expect(useProjectStore.getState().project!.captions.map((c) => [c.start, c.end])).toEqual([[0, 3], [3, 6]]);
   });
 });
 

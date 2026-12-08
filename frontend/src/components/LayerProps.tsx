@@ -1,9 +1,9 @@
 // Properties for storytelling items: overlay / text / adjustment / sound layers,
 // main-track transitions, and the speed + effects of main clips.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  animatedProps, DEFAULT_CHROMA, DEFAULT_SHADOW, EFFECTS, keyframeAt, layerSourceTime, LAYOUTS, MOTION_PRESETS, TRANSITIONS,
+  animatedProps, DEFAULT_CHROMA, DEFAULT_SHADOW, EFFECTS, newEffect, keyframeAt, layerSourceTime, LAYOUTS, MOTION_PRESETS, LAYER_TRANSITIONS,
   type Chroma, type MaskShape, type Shadow,
   type Animatable, type Blend, type Ease, type Effect, type EffectType, type Layer, type MediaLayer, type Transition, type TransitionType, type VisualLayer,
 } from '../../../shared/layers.ts';
@@ -11,30 +11,26 @@ import { templateDef } from '../../../shared/textTemplates.ts';
 import { deleteSelection } from '../lib/editorActions';
 import { applyLayout, applyMotion, fitLayer, setProp, toggleKeyframe } from '../lib/layerOps';
 import { ApiError, pollJob, removeBackground, reverseMedia } from '../lib/api';
-import { followClips, repack, uid } from '../lib/projectOps';
+import { followClips, RAMPS, rampClip, repack, straightenClip, uid } from '../lib/projectOps';
 import { formatTenths } from '../lib/time';
 import { useEditor } from '../store/editorStore';
 import { beginGesture, endGesture, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
 import type { MediaItem, Project } from '../types';
-import { Icons } from './ui';
+import { DangerButton, FieldRow, Icons, PanelHeader, Section } from './ui';
+import NumberField from './NumberField';
+import SliderField, { type SliderFieldProps } from './SliderField';
+import { frameOf } from '../lib/stackOps';
+import { FrameFields } from './MainFrame';
+import AppliedFx from './AppliedFx';
 
 const update = (fn: (p: Project) => Project) => useProjectStore.getState().update(fn);
 const fieldCls = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
-const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="prop-row text-xs"><span className="prop-label" title={label}>{label}</span><div className="min-w-0 flex items-center gap-2">{children}</div></div>
-);
-const H = ({ children }: { children: ReactNode }) => <h3 className="sec-head mt-1">{children}</h3>;
+const Row = FieldRow;
 
-/** A slider that is one undo step per drag. */
-function Slider({ value, min, max, step, onChange, label, fmt }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; fmt?: (v: number) => string }) {
-  return (
-    <>
-      <input type="range" aria-label={label} min={min} max={max} step={step} value={value} className="flex-1 min-w-0"
-        onPointerDown={beginGesture} onPointerUp={endGesture} onChange={(e) => onChange(Number(e.target.value))} />
-      <span className="tabular-nums w-11 text-right text-muted">{fmt ? fmt(value) : value}</span>
-    </>
-  );
+/** Slider + number box, one undo step per drag. Unit defaults to px (radius, blur, offsets…). */
+function Slider({ unit = 'px', ...p }: SliderFieldProps) {
+  return <SliderField className="flex-1" unit={unit} {...p} />;
 }
 
 const updateLayer = (id: string, fn: (l: Layer) => Layer) => update((p) => ({ ...p, layers: (p.layers ?? []).map((l) => (l.id === id ? fn(l) : l)) }));
@@ -48,33 +44,48 @@ export function LayerProps({ id }: { id: string }) {
   if (!layer) return null;
   const title = layer.kind === 'text' ? templateDef(layer.template).label : layer.kind === 'media' ? 'Overlay' : layer.kind === 'adjust' ? 'Adjustment layer' : 'Sound effect';
 
+  const file = layer.kind === 'media' ? project.media.find((m) => m.id === layer.mediaId)?.name ?? 'Missing file' : undefined;
+
   return (
     <aside aria-label="Properties" className="h-full bg-panel flex flex-col min-w-0 text-[13px]">
-      <div className="panel-head border-b border-line">{title}</div>
+      <PanelHeader title={title} detail={`· ${formatTenths(layer.start)}–${formatTenths(layer.end)}`} />
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 flex flex-col gap-3 [&>*]:shrink-0">
-        {layer.kind === 'media' && <p className="m-0 text-muted break-all text-xs">{project.media.find((m) => m.id === layer.mediaId)?.name ?? 'Missing file'}</p>}
-        <Row label="Time"><span className="tabular-nums text-muted">{formatTenths(layer.start)} → {formatTenths(layer.end)} ({formatTenths(layer.end - layer.start)})</span></Row>
-        {layer.kind === 'text' && <TemplateFields layer={layer} />}
-        {layer.kind === 'sfx' ? (
-          <Row label="Volume"><Slider label="Volume" value={layer.volume} min={0} max={1.5} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`}
-            onChange={(v) => updateLayer(id, (l) => ({ ...l, volume: v }))} /></Row>
-        ) : (
+        <Section id="layer.basics" title="Basics" open>
+          {file && <Row label="File"><span className="truncate text-ink" title={file}>{file}</span></Row>}
+          <Row label="Length"><span className="tabular-nums text-muted">{formatTenths(layer.end - layer.start)}</span></Row>
+          {layer.kind === 'text' && <TemplateFields layer={layer} />}
+          {layer.kind === 'sfx' && (
+            <Row label="Volume"><Slider label="Volume" value={layer.volume} min={0} max={1.5} step={0.05} unit="%" scale={100}
+              onChange={(v) => updateLayer(id, (l) => ({ ...l, volume: v }))} /></Row>
+          )}
+          {layer.kind === 'media' && <MediaQuick layer={layer} />}
+          {layer.kind === 'text' && (
+            <button type="button" className="btn-soft h-8 text-xs" onClick={() => useEditor.getState().set({ panel: 'behind' })}
+              title="Cut the person out so this text looks like it is behind them"><Icons.Behind size={13} />Put behind person…</button>
+          )}
+          {layer.kind === 'media' && layer.front && (
+            <p className="m-0 text-xs text-faint truncate" title="Person cut-out: drawn above text and Premium captions">Person cut-out · <button type="button" className="underline" onClick={() => useEditor.getState().set({ panel: 'behind' })}>Manage in Behind</button></p>
+          )}
+        </Section>
+        {layer.kind !== 'sfx' && <AppliedFx target={{ kind: 'layer', id }} />}
+        {layer.kind !== 'sfx' && (
           <>
+            {layer.kind !== 'adjust' && <Section id="layer.transform" title="Position & size"><TransformFields layer={layer} time={time} /></Section>}
             {layer.kind === 'media' && <MediaFields layer={layer} />}
-            {layer.kind !== 'adjust' && <TransformFields layer={layer} time={time} />}
-            <EffectsFields effects={layer.effects ?? []} onChange={(effects) => updateLayer(id, (l) => ({ ...(l as VisualLayer), effects }))} />
-            <H>Transitions</H>
-            <TransitionPick label="In" value={layer.transIn} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transIn: t }))} />
-            <TransitionPick label="Out" value={layer.transOut} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transOut: t }))} />
+            <Section id="layer.effects" title="Effects"><EffectsFields effects={layer.effects ?? []} onChange={(effects) => updateLayer(id, (l) => ({ ...(l as VisualLayer), effects }))} /></Section>
+            <Section id="layer.transitions" title="Transitions">
+              <TransitionPick label="In" value={layer.transIn} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transIn: t }))} />
+              <TransitionPick label="Out" value={layer.transOut} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transOut: t }))} />
+            </Section>
           </>
         )}
-        <button type="button" className="btn-icon h-8 mt-2 text-xs font-normal text-[#ffb4b4] hover:bg-[#2a1a1d]" onClick={deleteSelection}>
-          <Icons.Trash size={14} />Delete
-        </button>
+        <DangerButton onClick={deleteSelection} className="mt-1"><Icons.Trash size={14} />{DELETE_LABEL[layer.kind]}</DangerButton>
       </div>
     </aside>
   );
 }
+
+const DELETE_LABEL: Record<Layer['kind'], string> = { media: 'Delete this overlay', text: 'Delete text', adjust: 'Delete adjustment layer', sfx: 'Delete sound effect' };
 
 // ---- Text template fields -----------------------------------------------------
 
@@ -100,7 +111,6 @@ function TemplateFields({ layer }: { layer: Extract<Layer, { kind: 'text' }> }) 
   const images = media.filter((m) => m.kind === 'image');
   return (
     <>
-      <H>Text</H>
       {keys.map((k) => {
         const v = layer.data[k] ?? '';
         if (k === 'logo' || k === 'image') {
@@ -137,11 +147,28 @@ function TemplateFields({ layer }: { layer: Extract<Layer, { kind: 'text' }> }) 
 
 // ---- Overlay media fields --------------------------------------------------------
 
+/** Flip H / Flip V / Crop: the quick overlay tools shown in Basics. */
+function MediaQuick({ layer }: { layer: MediaLayer }) {
+  const cropMode = useEditor((s) => s.cropMode);
+  const edSet = useEditor((s) => s.set);
+  const setL = (fn: (l: MediaLayer) => MediaLayer) => updateLayer(layer.id, (l) => fn(l as MediaLayer));
+  return (
+    <div className="flex gap-1">
+      <button type="button" aria-pressed={!!layer.flipX} onClick={() => setL((l) => ({ ...l, flipX: !l.flipX }))}
+        className={`flex-1 h-8 rounded-md text-xs ${layer.flipX ? 'bg-sel text-mint' : 'bg-field hover:bg-hover'}`}>⇋ Flip H</button>
+      <button type="button" aria-pressed={!!layer.flipY} onClick={() => setL((l) => ({ ...l, flipY: !l.flipY }))}
+        className={`flex-1 h-8 rounded-md text-xs ${layer.flipY ? 'bg-sel text-mint' : 'bg-field hover:bg-hover'}`}>⇵ Flip V</button>
+      <button type="button" aria-pressed={cropMode === layer.id} onClick={() => edSet({ cropMode: cropMode === layer.id ? null : layer.id, pickKey: null })}
+        title="Drag the yellow handles on the video. Enter or Esc to finish."
+        className={`flex-1 h-8 rounded-md text-xs ${cropMode === layer.id ? 'bg-sel text-mint' : 'bg-field hover:bg-hover'}`}>✂ Crop</button>
+    </div>
+  );
+}
+
 function MediaFields({ layer }: { layer: MediaLayer }) {
   const m = useProjectStore((s) => s.project?.media.find((x) => x.id === layer.mediaId));
   const time = useEditor((s) => s.time);
   const pickKey = useEditor((s) => s.pickKey);
-  const cropMode = useEditor((s) => s.cropMode);
   const edSet = useEditor((s) => s.set);
   const mask = layer.mask;
   const edge = mask?.edge;
@@ -155,21 +182,11 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
 
   return (
     <>
-      <div className="flex gap-1">
-        <button type="button" aria-pressed={!!layer.flipX} onClick={() => setL((l) => ({ ...l, flipX: !l.flipX }))}
-          className={`flex-1 h-8 rounded-md text-xs ${layer.flipX ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>⇋ Flip H</button>
-        <button type="button" aria-pressed={!!layer.flipY} onClick={() => setL((l) => ({ ...l, flipY: !l.flipY }))}
-          className={`flex-1 h-8 rounded-md text-xs ${layer.flipY ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>⇵ Flip V</button>
-        <button type="button" aria-pressed={cropMode === layer.id} onClick={() => edSet({ cropMode: cropMode === layer.id ? null : layer.id, pickKey: null })}
-          title="Drag the yellow handles on the video. Enter or Esc to finish."
-          className={`flex-1 h-8 rounded-md text-xs ${cropMode === layer.id ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>✂ Crop</button>
-      </div>
-
-      <H>Mask</H>
+      <Section id="layer.mask" title="Mask">
       <Row label="Shape">
         <select aria-label="Mask shape" className={fieldCls} value={shapeValue} onChange={(e) => {
           const v = e.target.value;
-          if (v === 'wave') setMask({ shape: 'rect', edge: edge ?? { side: 'bottom', type: 'wave', color: '#e3191b', thickness: 8, amplitude: 14, wavelength: 180 } });
+          if (v === 'wave') setMask({ shape: 'rect', edge: edge ?? { side: 'bottom', type: 'wave', color: '#e3191b', thickness: 8, amplitude: 14, wavelength: 180, speed: 0.5 } });
           else setMask({ shape: v as MaskShape, edge: undefined, radius: v === 'round' ? mask?.radius ?? 24 : mask?.radius });
         }}>
           <option value="rect">None</option><option value="circle">Circle</option><option value="round">Rounded rectangle</option>
@@ -193,16 +210,18 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
             <>
               <Row label="Amplitude"><Slider label="Wave amplitude" value={edge.amplitude} min={4} max={40} step={1} onChange={(v) => setMask({ edge: { ...edge, amplitude: v } })} /></Row>
               <Row label="Wavelength"><Slider label="Wavelength" value={edge.wavelength} min={60} max={400} step={10} onChange={(v) => setMask({ edge: { ...edge, wavelength: v } })} /></Row>
+              {edge.type === 'wave' && <Row label="Move"><Slider label="Wave speed" value={edge.speed ?? 0} min={-2} max={2} step={0.1} onChange={(v) => setMask({ edge: { ...edge, speed: v } })} /></Row>}
             </>
           )}
         </>
       )}
-      <Row label="Feather"><Slider label="Mask feather" value={mask?.feather ?? 0} min={0} max={50} step={1} fmt={(v) => `${v}px`} onChange={(v) => setMask({ feather: v })} /></Row>
+      <Row label="Feather"><Slider label="Mask feather" value={mask?.feather ?? 0} min={0} max={50} step={1} unit="px" onChange={(v) => setMask({ feather: v })} /></Row>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="w-4 h-4" checked={!!mask?.invert} onChange={(e) => setMask({ invert: e.target.checked })} />Invert mask</label>
+      </Section>
 
-      <H>Border and shadow</H>
+      <Section id="layer.border" title="Border & shadow">
       <Row label="Border">
-        <Slider label="Border width" value={mask?.border?.width ?? 0} min={0} max={24} step={1} fmt={(v) => `${v}px`} onChange={(v) => setMask({ border: { color: mask?.border?.color ?? '#ffffff', width: v } })} />
+        <Slider label="Border width" value={mask?.border?.width ?? 0} min={0} max={24} step={1} unit="px" onChange={(v) => setMask({ border: { color: mask?.border?.color ?? '#ffffff', width: v } })} />
         <input type="color" aria-label="Border colour" value={mask?.border?.color ?? '#ffffff'} onChange={(e) => setMask({ border: { width: mask?.border?.width || 6, color: e.target.value } })} className="w-9 h-7 rounded bg-transparent shrink-0" />
       </Row>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="w-4 h-4" checked={!!shadow} onChange={(e) => setMask({ shadow: e.target.checked ? { ...DEFAULT_SHADOW } : false })} />Drop shadow</label>
@@ -213,12 +232,13 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
           <Row label="Offset Y"><Slider label="Shadow offset Y" value={shadow.dy} min={-60} max={60} step={1} onChange={(v) => setMask({ shadow: { ...shadow, dy: v } })} /></Row>
           <Row label="Colour">
             <input type="color" aria-label="Shadow colour" value={rgbHex(shadow.color)} onChange={(e) => setMask({ shadow: { ...shadow, color: withAlpha(e.target.value, shadowAlpha(shadow.color)) } })} className="w-9 h-7 rounded bg-transparent shrink-0" />
-            <Slider label="Shadow opacity" value={shadowAlpha(shadow.color)} min={0} max={1} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setMask({ shadow: { ...shadow, color: withAlpha(rgbHex(shadow.color), v) } })} />
+            <Slider label="Shadow opacity" value={shadowAlpha(shadow.color)} min={0} max={1} step={0.05} unit="%" scale={100} onChange={(v) => setMask({ shadow: { ...shadow, color: withAlpha(rgbHex(shadow.color), v) } })} />
           </Row>
         </>
       )}
+      </Section>
 
-      <H>Chroma key</H>
+      <Section id="layer.chroma" title="Chroma key">
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="w-4 h-4" checked={!!chroma?.on} onChange={(e) => setChroma({ on: e.target.checked })} />Remove a green / blue screen</label>
       {chroma?.on && (
         <>
@@ -228,25 +248,29 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
               title={inside ? 'Click the screen colour on the video' : 'Move the playhead onto this overlay first'}
               className={`h-7 px-2 rounded-md text-xs disabled:opacity-40 ${pickKey === layer.id ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>Pick on video</button>
           </Row>
-          <Row label="Strength"><Slider label="Key strength" value={chroma.strength} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setChroma({ strength: v })} /></Row>
-          <Row label="Edge softness"><Slider label="Edge softness" value={chroma.softness} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setChroma({ softness: v })} /></Row>
-          <Row label="Spill removal"><Slider label="Spill removal" value={chroma.spill} min={0} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => setChroma({ spill: v })} /></Row>
+          <Row label="Strength"><Slider label="Key strength" value={chroma.strength} min={0} max={1} step={0.01} unit="%" scale={100} onChange={(v) => setChroma({ strength: v })} /></Row>
+          <Row label="Edge softness"><Slider label="Edge softness" value={chroma.softness} min={0} max={1} step={0.01} unit="%" scale={100} onChange={(v) => setChroma({ softness: v })} /></Row>
+          <Row label="Spill removal"><Slider label="Spill removal" value={chroma.spill} min={0} max={1} step={0.01} unit="%" scale={100} onChange={(v) => setChroma({ spill: v })} /></Row>
         </>
       )}
+      </Section>
 
       {m?.kind === 'image' && <RemoveBackground layer={layer} />}
 
-      <H>Layout</H>
+      <Section id="layer.layout" title="Layout">
       <select aria-label="Layout" className={fieldCls} value="" onChange={(e) => e.target.value && setL((l) => applyLayout(l, e.target.value as never, edge?.type ?? 'straight', edge?.color ?? '#e3191b'))}>
         <option value="">Apply a layout…</option>
         {LAYOUTS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
       </select>
-      <H>Motion</H>
+      </Section>
+      <Section id="layer.motion" title="Motion" help="Moves / zooms the item. Remove it under Applied effects if it goes off place.">
       <div className="grid grid-cols-3 gap-1">
         {MOTION_PRESETS.map((p) => (
-          <button key={p.id} type="button" className="h-8 rounded-md bg-raised hover:bg-hover text-[11px]" onClick={() => setL((l) => applyMotion(l, p.id))}>{p.label}</button>
+          <button key={p.id} type="button" aria-pressed={layer.motionBase?.preset === p.id}
+            className={`h-8 rounded-md text-[11px] ${layer.motionBase?.preset === p.id ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`} onClick={() => setL((l) => applyMotion(l, p.id))}>{p.label}</button>
         ))}
       </div>
+      </Section>
       {m?.kind === 'video' && <VideoFields layer={layer} duration={m.duration} hasAudio={!!m.hasAudio} />}
     </>
   );
@@ -289,8 +313,7 @@ function RemoveBackground({ layer }: { layer: MediaLayer }) {
     }
   };
   return (
-    <>
-      <H>Background</H>
+    <Section id="layer.rembg" title="Remove background" help="Runs on this computer. The first time downloads the model (about 170 MB).">
       {busy ? (
         <div role="status" className="flex flex-col gap-1 text-xs">
           <span className="text-muted">{busy.step}… {Math.round(busy.p * 100)}%</span>
@@ -304,8 +327,7 @@ function RemoveBackground({ layer }: { layer: MediaLayer }) {
           )}
         </div>
       )}
-      <p className="m-0 -mt-1 text-faint text-[11px]">Runs on this computer. The first time downloads the model (about 170 MB).</p>
-    </>
+    </Section>
   );
 }
 
@@ -358,10 +380,9 @@ function VideoFields({ layer, duration, hasAudio }: { layer: MediaLayer; duratio
   };
 
   return (
-    <>
-      <H>Video</H>
+    <Section id="layer.video" title="Video" help="Below 1× = slow motion. Pitch is kept.">
       <Row label="Speed">
-        <Slider label="Speed" value={layer.speed} min={0.25} max={4} step={0.05} fmt={(v) => `${v.toFixed(2)}×`}
+        <Slider label="Speed" value={layer.speed} min={0.25} max={4} step={0.05} unit="×"
           onChange={(v) => updateLayer(layer.id, (l) => {
             const x = l as MediaLayer;
             if (x.loop || x.freeze != null) return { ...x, speed: v };
@@ -371,20 +392,19 @@ function VideoFields({ layer, duration, hasAudio }: { layer: MediaLayer; duratio
             return { ...x, speed: v, end: Math.round(Math.min(maxEnd, x.start + span / v) * 1000) / 1000 };
           })} />
       </Row>
-      <p className="m-0 -mt-1 text-faint text-[11px]">Below 1× = slow motion. Pitch is kept.</p>
       {hasAudio && (
         <Row label="Sound">
           <button type="button" aria-pressed={!layer.muted} aria-label={layer.muted ? 'Unmute overlay' : 'Mute overlay'} onClick={() => updateLayer(layer.id, (l) => ({ ...(l as MediaLayer), muted: !(l as MediaLayer).muted }))}
             className={`w-8 h-7 shrink-0 rounded-md flex items-center justify-center ${layer.muted ? 'bg-raised text-faint' : 'bg-sel text-mint'}`}>
             {layer.muted ? <Icons.Mute size={14} /> : <Icons.Volume size={14} />}
           </button>
-          <Slider label="Overlay volume" value={layer.volume} min={0} max={1.5} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`}
+          <Slider label="Overlay volume" value={layer.volume} min={0} max={1.5} step={0.05} unit="%" scale={100}
             onChange={(v) => updateLayer(layer.id, (l) => ({ ...(l as MediaLayer), volume: v, muted: v > 0 ? false : (l as MediaLayer).muted }))} />
         </Row>
       )}
       <div className="grid grid-cols-3 gap-1">
         <button type="button" disabled={!inside || layer.freeze != null} onClick={freeze} title={inside ? 'Insert a 2 s still at the playhead' : 'Move the playhead onto this overlay'}
-          className="h-8 rounded-md bg-raised hover:bg-hover text-[11px] disabled:opacity-40">❚❚ Freeze frame</button>
+          className="h-8 rounded-md bg-field hover:bg-hover text-[11px] disabled:opacity-40">❚❚ Freeze frame</button>
         <button type="button" disabled={!!busy || layer.freeze != null} aria-pressed={!!layer.reverseOf} onClick={() => void reverse()}
           className={`h-8 rounded-md text-[11px] disabled:opacity-40 ${layer.reverseOf ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>{busy ?? '⟲ Reverse'}</button>
         <button type="button" aria-pressed={!!layer.loop} disabled={layer.freeze != null}
@@ -394,7 +414,7 @@ function VideoFields({ layer, duration, hasAudio }: { layer: MediaLayer; duratio
       {layer.freeze != null && (
         <button type="button" className="btn-soft h-7 text-xs" onClick={() => updateLayer(layer.id, (l) => ({ ...(l as MediaLayer), freeze: undefined }))}>Unfreeze (play this part)</button>
       )}
-    </>
+    </Section>
   );
 }
 
@@ -417,15 +437,26 @@ const PROPS: { key: Animatable; label: string; min: number; max: number; step: n
   { key: 'blur', label: 'Blur', min: 0, max: 40, step: 0.5 },
 ];
 
+/** Number field units per transform prop: shown = value * scale (x / y in export-frame px). */
+function propUnit(key: Animatable, W: number, H: number): { unit: string; scale: number; step: number; digits: number } {
+  if (key === 'x') return { unit: 'px', scale: W, step: 1, digits: 0 };
+  if (key === 'y') return { unit: 'px', scale: H, step: 1, digits: 0 };
+  if (key === 'rotation') return { unit: '°', scale: 1, step: 1, digits: 1 };
+  if (key === 'blur') return { unit: 'px', scale: 1, step: 0.5, digits: 1 };
+  return { unit: '%', scale: 100, step: 1, digits: 1 }; // w, h, scale, pan, crop, opacity
+}
+
 function TransformFields({ layer, time }: { layer: VisualLayer; time: number }) {
   const a = animatedProps(layer, time);
+  const ratio = useProjectStore((s) => s.project?.ratio ?? '9:16');
+  const { W: FW, H: FH } = frameOf(ratio);
+  const [uniform, setUniform] = useState(true);
   const inside = time >= layer.start && time <= layer.end;
   const seek = useEditor((s) => s.seek);
   const kfTimes = [...new Set(Object.values(layer.keyframes ?? {}).flatMap((k) => (k ?? []).map((x) => x.t)))].sort((x, y) => x - y);
   const firstEase: Ease = Object.values(layer.keyframes ?? {}).flat()[0]?.ease ?? 'easeInOut';
   return (
     <>
-      <H>Transform</H>
       {layer.kind === 'media' && (
         <Row label="Size">
           {(['fit', 'fill', 'original'] as const).map((mode) => (
@@ -435,13 +466,23 @@ function TransformFields({ layer, time }: { layer: VisualLayer; time: number }) 
         </Row>
       )}
       {!inside && <p className="m-0 text-faint text-[11px]">Move the playhead inside this layer to set keyframes.</p>}
-      {PROPS.filter((p) => !p.media || layer.kind === 'media').map((p) => {
+      {layer.kind === 'media' && (
+        <label className="flex items-center gap-2 text-xs" title="On: one Scale value. Off: separate width and height.">
+          <input type="checkbox" className="w-4 h-4" checked={uniform} onChange={(e) => setUniform(e.target.checked)} />Uniform scale
+        </label>
+      )}
+      {PROPS.filter((p) => (!p.media || layer.kind === 'media') && !(layer.kind === 'media' && (uniform ? p.key === 'w' || p.key === 'h' : p.key === 'scale'))).map((p) => {
+        const u = propUnit(p.key, FW, FH);
         const kfs = layer.keyframes?.[p.key];
         const onKf = !!keyframeAt(kfs, time - layer.start);
         const v = a[p.key];
         return (
           <Row key={p.key} label={p.label}>
-            <Slider label={p.label} value={v} min={p.min} max={p.max} step={p.step} fmt={p.fmt}
+            <input type="range" aria-label={p.label} min={p.min} max={p.max} step={p.step} value={v} className="flex-1 min-w-0"
+              onPointerDown={beginGesture} onPointerUp={endGesture} onChange={(e) => updateLayer(layer.id, (l) => setProp(l as VisualLayer, p.key, Number(e.target.value), time))} />
+            <NumberField className="w-[86px] shrink-0" label="↔" ariaLabel={`${p.label} value`} unit={u.unit} value={v} scale={u.scale} step={u.step} digits={u.digits}
+              min={p.key === 'x' || p.key === 'y' ? undefined : p.min * u.scale} max={p.key === 'x' || p.key === 'y' ? undefined : p.max * u.scale}
+              title={`${p.label}: type a value, ↑ / ↓ (Shift = ×10)`}
               onChange={(nv) => updateLayer(layer.id, (l) => setProp(l as VisualLayer, p.key, nv, time))} />
             <button type="button" disabled={!inside} aria-pressed={onKf}
               aria-label={`${onKf ? 'Remove' : 'Add'} ${p.label} keyframe at the playhead`}
@@ -487,22 +528,15 @@ function TransformFields({ layer, time }: { layer: VisualLayer; time: number }) 
 // ---- Effects + transitions -----------------------------------------------------------
 
 export function EffectsFields({ effects, onChange }: { effects: Effect[]; onChange: (e: Effect[]) => void }) {
-  const free = EFFECTS.filter((e) => !effects.some((x) => x.type === e.type));
+  const free = EFFECTS.filter((e) => e.type !== 'lut' && e.type !== 'filter' && !effects.some((x) => x.type === e.type)); // LUTs are imported in the Effects tab
   return (
     <>
-      <H>Effects</H>
-      {effects.map((fx) => (
-        <Row key={fx.type} label={EFFECTS.find((e) => e.type === fx.type)?.label ?? fx.type}>
-          <Slider label={`${fx.type} amount`} value={fx.amount} min={0} max={1} step={0.05} fmt={(v) => `${Math.round(v * 100)}%`}
-            onChange={(v) => onChange(effects.map((x) => (x.type === fx.type ? { ...x, amount: v } : x)))} />
-          {fx.color !== undefined && <input type="color" aria-label="Effect colour" value={fx.color} onChange={(e) => onChange(effects.map((x) => (x.type === fx.type ? { ...x, color: e.target.value } : x)))} className="w-7 h-6 rounded bg-transparent shrink-0" />}
-          <button type="button" aria-label={`Remove ${fx.type}`} className="w-6 h-6 shrink-0 text-faint hover:text-[#ffb4b4]" onClick={() => onChange(effects.filter((x) => x.type !== fx.type))}><Icons.Close size={12} /></button>
-        </Row>
-      ))}
+      {effects.length > 0 && <p className="m-0 text-faint text-xs truncate" title="Adjust or remove effects under Applied effects">Adjust or remove them under Applied effects.</p>}
+      {free.length === 0 && <p className="m-0 text-faint text-xs">All effects are applied.</p>}
       {free.length > 0 && (
         <select aria-label="Add effect" className={fieldCls} value="" onChange={(e) => {
           const def = EFFECTS.find((x) => x.type === e.target.value);
-          if (def) onChange([...effects, { type: def.type as EffectType, amount: 0.6, ...(def.color ? { color: def.color } : {}) }]);
+          if (def) onChange([...effects, newEffect(def.type as EffectType)]);
         }}>
           <option value="">+ Add effect…</option>
           {free.map((e) => <option key={e.type} value={e.type}>{e.label}</option>)}
@@ -514,16 +548,20 @@ export function EffectsFields({ effects, onChange }: { effects: Effect[]; onChan
 
 function TransitionPick({ label, value, onChange }: { label: string; value?: Transition; onChange: (t?: Transition) => void }) {
   return (
-    <Row label={label}>
-      <select className={fieldCls} value={value?.type ?? ''} onChange={(e) => onChange(e.target.value ? { type: e.target.value as TransitionType, duration: value?.duration ?? 0.3 } : undefined)}>
-        <option value="">None</option>
-        {TRANSITIONS.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
-      </select>
+    <>
+      <Row label={label}>
+        <select aria-label={`Transition ${label}`} className={fieldCls} value={value?.type ?? ''} onChange={(e) => onChange(e.target.value ? { type: e.target.value as TransitionType, duration: value?.duration ?? 0.3 } : undefined)}>
+          <option value="">None</option>
+          {LAYER_TRANSITIONS.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
+        </select>
+      </Row>
       {value && (
-        <input type="number" aria-label={`${label} duration (ms)`} min={100} max={2000} step={50} value={Math.round(value.duration * 1000)}
-          onChange={(e) => onChange({ ...value, duration: Math.min(2, Math.max(0.1, Number(e.target.value) / 1000)) })} className="h-8 w-16 rounded-md bg-field px-1 text-[12px] tabular-nums shrink-0" />
+        <Row label="Length">
+          <Slider label={`${label} transition length (seconds)`} value={Math.min(1, value.duration)} min={0.1} max={1} step={0.1} unit="s"
+            onChange={(v) => onChange({ ...value, duration: Math.round(v * 10) / 10 })} />
+        </Row>
       )}
-    </Row>
+    </>
   );
 }
 
@@ -537,11 +575,13 @@ export function TransitionProps({ clipId }: { clipId: string }) {
   const set = (t?: Transition) => update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === clipId ? { ...c, transitionIn: t } : c)) }));
   return (
     <aside aria-label="Properties" className="h-full bg-panel flex flex-col min-w-0 text-[13px]">
-      <div className="panel-head border-b border-line">Transition</div>
+      <PanelHeader title="Transition" />
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-3 flex flex-col gap-3">
-        <TransitionPick label="Type" value={clip.transitionIn} onChange={set} />
-        <p className="m-0 text-faint text-[11px] leading-snug">Duration is in milliseconds (default 300). You can also drag the right edge of the transition on the timeline.</p>
-        <button type="button" className="btn-icon h-8 text-xs font-normal text-[#ffb4b4] hover:bg-[#2a1a1d]" onClick={deleteSelection}><Icons.Trash size={14} />Remove transition</button>
+        <Section id="transition.basics" title="Basics" open help="Length in seconds (default 0.3 s). You can also drag the right edge of the transition on the timeline.">
+          <TransitionPick label="Type" value={clip.transitionIn} onChange={set} />
+        </Section>
+        <AppliedFx target={{ kind: 'clip', id: clipId }} />
+        <DangerButton onClick={deleteSelection} className="mt-1"><Icons.Trash size={14} />Remove transition</DangerButton>
       </div>
     </aside>
   );
@@ -558,19 +598,32 @@ export function MainClipExtras({ id }: { id: string }) {
   });
   return (
     <>
+      <Section id="clip.frame" title="Frame" help="Zoom and move the picture. On the preview: drag to move the video, scroll to zoom.">
+        <FrameFields clip={clip} ids={[clip.id]} />
+      </Section>
       {media?.kind === 'video' && (
-        <>
-          <H>Speed</H>
-          <Row label="Speed"><Slider label="Clip speed" value={clip.speed ?? 1} min={0.25} max={4} step={0.05} fmt={(v) => `${v.toFixed(2)}×`} onChange={setSpeed} /></Row>
+        <Section id="clip.speed" title="Speed" help="Below 1× = slow motion. Voice pitch is kept. Captions move with the clip.">
+          <Row label="Speed"><Slider label="Clip speed" value={clip.speed ?? 1} min={0.25} max={4} step={0.05} unit="×" onChange={setSpeed} /></Row>
           <div className="flex gap-1">
             {[0.5, 1, 1.5, 2].map((v) => (
-              <button key={v} type="button" onClick={() => setSpeed(v)} className={`flex-1 h-7 rounded-md text-xs ${(clip.speed ?? 1) === v ? 'bg-sel text-mint' : 'bg-raised hover:bg-hover'}`}>{v}×</button>
+              <button key={v} type="button" onClick={() => setSpeed(v)} className={`flex-1 h-7 rounded-md text-xs ${(clip.speed ?? 1) === v ? 'bg-sel text-mint' : 'bg-field hover:bg-hover'}`}>{v}×</button>
             ))}
           </div>
-          <p className="m-0 -mt-1 text-faint text-[11px]">Below 1× = slow motion. Voice pitch is kept. Captions move with the clip.</p>
-        </>
+          <div role="group" aria-label="Speed ramp" className="flex flex-col gap-1.5">
+            <span className="text-xs text-muted">{clip.ramp ? 'This clip has a speed ramp.' : 'Speed ramp: the speed changes smoothly during the clip.'}</span>
+            <div className="grid grid-cols-2 gap-1">
+              {RAMPS.map((r) => (
+                <button key={r.id} type="button" title={r.hint} aria-label={`Speed ramp: ${r.label}`} onClick={() => update((p) => rampClip(p, id, r.id))}
+                  className="h-8 rounded-md text-xs bg-field hover:bg-hover px-1 truncate">{r.label}</button>
+              ))}
+            </div>
+            {clip.ramp && <button type="button" className="btn-soft h-8 text-xs" onClick={() => { const first = useProjectStore.getState().project?.videoTrack.find((x) => x.ramp === clip.ramp); update((p) => straightenClip(p, id)); if (first) useEditor.getState().select({ kind: 'video', id: first.id }); }}>Straighten (back to one clip)</button>}
+          </div>
+        </Section>
       )}
-      <EffectsFields effects={clip.effects ?? []} onChange={(effects) => update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === id ? { ...c, effects } : c)) }))} />
+      <Section id="clip.effects" title="Effects">
+        <EffectsFields effects={clip.effects ?? []} onChange={(effects) => update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === id ? { ...c, effects } : c)) }))} />
+      </Section>
     </>
   );
 }

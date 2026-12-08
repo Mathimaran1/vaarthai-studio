@@ -65,7 +65,8 @@ Styles → **Premium**: Spotlight, Editorial, Hype, Karaoke sweep, Glass card, D
 Build reels with B-roll, text and motion, not just captions:
 
 * **Overlays**: drag a photo or video from Media onto the timeline (dashed strip = new overlay track). Move and resize it on the video.
-* **Layouts** tab: Full B-roll, Split top/bottom (straight, wave or torn divider), Side by side, PiP card, PiP circle.
+* **Layouts** tab: Full B-roll, Split top/bottom (straight, wave or torn divider), Side by side, PiP card, PiP circle, 3-way split, Grid 2×2, Frame card and Circle reveal. Select an overlay to change its split position or PiP size (and move a PiP to a corner), and **Save layout** to reuse it from **My layouts** in any project.
+* **Text behind person** (**Behind** tab, or *Put behind person…* on a selected text layer): cuts the speaker out of the main video for a time range (offline, full resolution and frame rate, so it stays sharp in 4K; about 1–2 s per frame on a CPU). Text layers and Premium captions in that range then sit behind the person.
 * **Text** tab → Text templates: Hook stack, Big number, Keyword title, Lower-third badge, End card, Headline card. Set your handle and logo in **Settings → My brand**.
 * **Keyframes**: in Properties, click ◇ next to a property to animate it; Motion presets (Ken Burns, pans, punch zoom) do it for you.
 * **Effects** tab: transitions (drag onto a cut or an overlay edge), effects, adjustment layers. **Speed** (0.25–4×, keeps pitch) is in a clip's Properties.

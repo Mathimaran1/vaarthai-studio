@@ -3,7 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icons } from '../components/ui';
-import { ApiError, saveStockKeys, stockStatus, systemCheck, uploadMedia, type SystemCheck } from '../lib/api';
+import {
+  addGoogleKey, ApiError, googleStatus, orderGoogleKeys, removeGoogleKey, saveStockKeys, stockStatus, systemCheck, uploadMedia,
+  type GoogleKeyInfo, type GoogleStatus, type StockStatus, type SystemCheck,
+} from '../lib/api';
 import { allPresets, useSettings } from '../store/settingsStore';
 export default function Settings() {
   const nav = useNavigate();
@@ -52,6 +55,7 @@ export default function Settings() {
               <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.defaults.wordHighlight} onChange={(e) => st.setDefaults({ wordHighlight: e.target.checked })} />Word-by-word highlight on new captions</label>
               <label className="flex items-start gap-2"><input type="checkbox" className="w-4 h-4 mt-0.5 shrink-0" checked={st.defaults.safeZones} onChange={(e) => st.setDefaults({ safeZones: e.target.checked })} />Always show safe zones (they always show while dragging a caption)</label>
               <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.defaults.snap} onChange={(e) => st.setDefaults({ snap: e.target.checked })} />Snap captions to centre</label>
+              <label className="flex items-center gap-2"><input type="checkbox" className="w-4 h-4" checked={st.advancedHandles} onChange={(e) => useSettings.setState({ advancedHandles: e.target.checked })} />Advanced: always show width and group handles on stacked lines (otherwise hold Shift)</label>
             </section>
 
             <section className="card p-5 flex flex-col gap-3">
@@ -71,6 +75,7 @@ export default function Settings() {
 
             <BrandSection />
             <StockSection />
+            <GoogleSection />
 
             <section className="card p-5 flex flex-col gap-3">
               <h2 className="m-0 text-base font-semibold">Privacy</h2>
@@ -138,7 +143,7 @@ function BrandSection() {
 
 /** Optional free stock search keys (stored only on this computer, in the backend data folder). */
 function StockSection() {
-  const [status, setStatus] = useState<{ pexels: boolean; pixabay: boolean } | null>(null);
+  const [status, setStatus] = useState<StockStatus | null>(null);
   const [pexels, setPexels] = useState('');
   const [pixabay, setPixabay] = useState('');
   const [msg, setMsg] = useState('');
@@ -163,6 +168,7 @@ function StockSection() {
       </p>
       {(['pexels', 'pixabay'] as const).map((p) => (
         <label key={p} className="label">{p === 'pexels' ? 'Pexels API key' : 'Pixabay API key'} {status?.[p] && <span className="text-mint text-xs">· saved</span>}
+          {!status?.[p] && status?.env?.[p] && <span className="text-mint text-xs">· From Space secret {status.env[p]}</span>}
           <div className="flex gap-2">
             <input type="password" autoComplete="off" className={`${field} flex-1`} value={p === 'pexels' ? pexels : pixabay}
               onChange={(e) => (p === 'pexels' ? setPexels : setPixabay)(e.target.value)} placeholder={status?.[p] ? '•••••••• (saved)' : 'Paste your key'} />
@@ -172,6 +178,90 @@ function StockSection() {
       ))}
       <button type="button" className="btn-primary h-9 text-xs self-start px-4" disabled={!pexels && !pixabay}
         onClick={() => void save({ ...(pexels ? { pexels } : {}), ...(pixabay ? { pixabay } : {}) })}>Save keys</button>
+      {msg && <p className="m-0 text-xs text-muted">{msg}</p>}
+    </section>
+  );
+}
+
+/** Status badge text for one Google key ("At limit until 14:05"). */
+export function googleKeyBadge(k: GoogleKeyInfo): string {
+  if (k.status === 'invalid') return 'Invalid';
+  if (k.status === 'limited') {
+    if (!k.until) return 'At limit';
+    const d = new Date(k.until * 1000);
+    return `At limit until ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  return 'Ready';
+}
+
+/** The saved Google keys in the order they are tried: label, …last4, status, move up/down, remove. Keys are never shown. */
+export function GoogleKeyList({ keys, onMove, onRemove }: {
+  keys: GoogleKeyInfo[]; onMove: (index: number, dir: -1 | 1) => void; onRemove: (id: string) => void;
+}) {
+  if (!keys.length) return <p className="m-0 text-xs text-muted">No keys yet.</p>;
+  return (
+    <ol className="m-0 p-0 list-none flex flex-col gap-1.5">
+      {keys.map((k, i) => (
+        <li key={k.id} className="flex items-center gap-2 rounded-lg border border-line2 px-2.5 py-1.5 text-xs">
+          <span className="text-muted w-4">{i + 1}.</span>
+          <span className="font-medium truncate">{k.label}</span>
+          <span className="text-muted font-mono">{k.readonly ? `From Space secret ${k.hint}` : k.hint}</span>
+          <span className={`ml-auto ${k.status === 'ready' ? 'text-mint' : k.status === 'invalid' ? 'text-red-400' : 'text-amber-400'}`}>{googleKeyBadge(k)}</span>
+          {!k.readonly && <>
+            <button type="button" className="btn-soft h-7 px-2" aria-label={`Move ${k.label} up`} disabled={i === 0} onClick={() => onMove(i, -1)}>↑</button>
+            <button type="button" className="btn-soft h-7 px-2" aria-label={`Move ${k.label} down`} disabled={i === keys.length - 1 || !!keys[i + 1]?.readonly} onClick={() => onMove(i, 1)}>↓</button>
+            <button type="button" className="btn-soft h-7 px-2" onClick={() => onRemove(k.id)}>Remove</button>
+          </>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Optional Google AI keys for "Time with Google" (stored only in the backend data folder, never shown again). */
+function GoogleSection() {
+  const [keys, setKeys] = useState<GoogleKeyInfo[]>([]);
+  const [key, setKey] = useState('');
+  const [label, setLabel] = useState('');
+  const [msg, setMsg] = useState('');
+  useEffect(() => { googleStatus().then((s) => setKeys(s.keys ?? [])).catch(() => setKeys([])); }, []);
+  const run = async (f: () => Promise<GoogleStatus>, done: string) => {
+    try {
+      const s = await f();
+      setKeys(s.keys ?? []);
+      setMsg(done);
+      return true;
+    } catch (x) {
+      setMsg(x instanceof ApiError ? x.message : 'Could not save');
+      return false;
+    }
+  };
+  const add = () => void run(() => addGoogleKey(key.trim(), label.trim() || undefined), 'Key added').then((ok) => {
+    if (ok) { setKey(''); setLabel(''); }
+  });
+  const move = (i: number, dir: -1 | 1) => {
+    const ids = keys.map((k) => k.id);
+    [ids[i], ids[i + dir]] = [ids[i + dir], ids[i]];
+    void run(() => orderGoogleKeys(ids), 'Order saved');
+  };
+  return (
+    <section id="google" className="card p-5 flex flex-col gap-3">
+      <h2 className="m-0 text-base font-semibold">Google AI keys (optional)</h2>
+      <p className="m-0 text-muted text-xs -mt-1 leading-relaxed">
+        Turns on "Time with Google" in Captions: exact word timing. Get a free key at aistudio.google.com.
+        Keys are tried in order. If one is at its limit, the next one is used. Only the audio is sent to Google.
+        On the free tier Google may use it to improve its models.
+      </p>
+      <GoogleKeyList keys={keys} onMove={move} onRemove={(id) => void run(() => removeGoogleKey(id), 'Key removed')} />
+      <label className="label">Add key
+        <div className="flex gap-2">
+          <input type="password" autoComplete="off" className="h-[38px] rounded-lg border border-line2 px-2.5 bg-field flex-1" value={key}
+            onChange={(e) => setKey(e.target.value)} placeholder="Paste your key" />
+          <input type="text" className="h-[38px] rounded-lg border border-line2 px-2.5 bg-field w-32" value={label} maxLength={40}
+            onChange={(e) => setLabel(e.target.value)} placeholder="Label (optional)" />
+          <button type="button" className="btn-primary h-[38px] px-3 text-xs" disabled={!key.trim()} onClick={add}>Add</button>
+        </div>
+      </label>
       {msg && <p className="m-0 text-xs text-muted">{msg}</p>}
     </section>
   );

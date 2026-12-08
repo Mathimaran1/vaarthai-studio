@@ -11,7 +11,9 @@ import { beginGesture, endGesture, useProjectStore } from '../store/projectStore
 import { activeCaptions, setCaptionText } from '../lib/projectOps';
 import type { Caption } from '../types';
 import { cssFontFamily, fontWeight } from '../lib/fonts';
-import { premiumBounds } from '../lib/premium';
+import { isCanvasCaption, premiumBounds } from '../lib/premium';
+import StackBox from './StackOverlay';
+import { axisLock, posTip } from '../lib/stackOps';
 import { captionAnimFrame, revealCount } from '../../../shared/captionAnim.ts';
 
 const SNAP = 0.02;
@@ -63,15 +65,18 @@ export default function CaptionOverlay({ frameW, frameH, scale }: { frameW: numb
   const captions = useProjectStore((s) => s.project?.captions ?? []);
   const time = useEditor((s) => s.time);
   const selection = useEditor((s) => s.selection);
+  const group = useEditor((s) => s.group);
   const editingId = useEditor((s) => s.editingId);
   const active = activeCaptions(captions, time);
   const editing = editingId ? captions.find((c) => c.id === editingId) : undefined;
   const list = editing && !active.some((c) => c.id === editing.id) ? [...active, editing] : active;
   return (
     <div className="absolute inset-0 pointer-events-none">
-      {list.map((c) => (
+      {list.map((c) => c.stacked && c.lines?.length && editingId !== c.id ? (
+        <StackBox key={c.id} c={c} frameW={frameW} frameH={frameH} selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} />
+      ) : (
         <CaptionBox key={c.id} c={c} t={time} frameW={frameW} frameH={frameH} scale={scale}
-          selected={selection?.kind === 'caption' && selection.id === c.id} editing={editingId === c.id} />
+          selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} editing={editingId === c.id} />
       ))}
     </div>
   );
@@ -89,10 +94,11 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   const select = useEditor((s) => s.select);
   const snapOn = useEditor((s) => s.snap);
   const locked = useProjectStore((s) => !!s.project?.tracks?.captions?.locked);
+  const ratio = useProjectStore((s) => s.project?.ratio ?? '9:16');
   const boxRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{
     mode: DragMode; px: number; py: number; x: number; y: number; size: number; mw: number; moved: boolean;
-    rect: { l: number; t: number; r: number; b: number }; frameLeft: number;
+    rect: { l: number; t: number; r: number; b: number }; frameLeft: number; frameTop: number;
     // Corner drags: dragged-corner direction, anchor (opposite corner, client px), start box size.
     dirx: number; diry: number; ax: number; ay: number; w0: number; h0: number;
   } | null>(null);
@@ -101,6 +107,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     if (editing || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
+    if (e.shiftKey || e.ctrlKey || e.metaKey) { useEditor.getState().toggleGroup(c.id); return; } // add to / remove from the group
     select({ kind: 'caption', id: c.id });
     if (locked) return;
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
@@ -110,7 +117,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     const diry = mode === 'sw' || mode === 'se' ? 1 : -1;
     drag.current = {
       mode, px: e.clientX, py: e.clientY, x: c.x, y: c.y, size: c.style.premium ? c.style.premium.sizePctOfWidth : c.style.size, mw: c.maxWidth, moved: false,
-      rect: { l: r.left - frame.left, t: r.top - frame.top, r: r.right - frame.left, b: r.bottom - frame.top }, frameLeft: frame.left,
+      rect: { l: r.left - frame.left, t: r.top - frame.top, r: r.right - frame.left, b: r.bottom - frame.top }, frameLeft: frame.left, frameTop: frame.top,
       dirx, diry, ax: dirx > 0 ? r.left : r.right, ay: diry > 0 ? r.top : r.bottom, w0: Math.max(1, r.width), h0: Math.max(1, r.height),
     };
   };
@@ -124,7 +131,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
     const dx = d.ax - (d.dirx > 0 ? r.left : r.right);
     const dy = d.ay - (d.diry > 0 ? r.top : r.bottom);
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
-    updateCaption(c.id, (x) => ({ ...x, x: +(x.x + dx / frameW).toFixed(4), y: +(x.y + dy / frameH).toFixed(4) }));
+    updateCaption(c.id, (x) => ({ ...x, x: +(x.x + dx / frameW).toFixed(4), y: +(x.y + dy / frameH).toFixed(4) }), true);
   });
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -139,6 +146,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
       edSet({ dragging: true });
     }
     if (d.mode === 'move') {
+      if (e.shiftKey) ({ dx, dy } = axisLock(dx, dy)); // Shift = horizontal or vertical only
       // Keep the whole caption box inside the video frame.
       dx = Math.min(Math.max(dx, -d.rect.l), frameW - d.rect.r);
       dy = Math.min(Math.max(dy, -d.rect.t), frameH - d.rect.b);
@@ -148,8 +156,10 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
       const gh = snapOn && Math.abs(y - 0.5) < SNAP;
       if (gv) x = 0.5;
       if (gh) y = 0.5;
-      edSet({ guides: { v: gv, h: gh } });
-      updateCaption(c.id, { x: +x.toFixed(4), y: +y.toFixed(4) });
+      if (e.shiftKey && dy === 0) y = d.y;
+      if (e.shiftKey && dx === 0) x = d.x;
+      edSet({ guides: { v: gv, h: gh }, dragTip: { x: (e.clientX - d.frameLeft) / frameW, y: (e.clientY - d.frameTop) / frameH, text: posTip(x, y, ratio) } });
+      updateCaption(c.id, { x: +x.toFixed(4), y: +y.toFixed(4) }, true);
     } else if (isCorner(d.mode)) {
       // Scale = pointer offset from the anchor projected on the box diagonal (proportional, anchored).
       const vx = (e.clientX - d.ax) * d.dirx;
@@ -158,10 +168,10 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
       if (c.style.premium) {
         // Premium presets size as % of frame width.
         const pct = +Math.min(30, Math.max(2, d.size * k)).toFixed(2);
-        updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, premium: { ...x.style.premium!, sizePctOfWidth: pct } } }));
+        updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, premium: { ...x.style.premium!, sizePctOfWidth: pct } } }), true);
       } else {
         const size = Math.round(Math.min(MAX_SIZE, Math.max(MIN_SIZE, d.size * k)));
-        updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, size } }));
+        updateCaption(c.id, (x) => ({ ...x, style: { ...x.style, size } }), true);
       }
     } else {
       // Side handles: change the wrap width only (font size unchanged).
@@ -169,7 +179,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
       const align = c.style.premium ? 'center' : c.style.align;
       if (align === 'center') {
         const mw = Math.min(1, Math.max(0.12, (2 * Math.abs(fx - d.x * frameW)) / frameW));
-        updateCaption(c.id, { maxWidth: +mw.toFixed(4) });
+        updateCaption(c.id, { maxWidth: +mw.toFixed(4) }, true);
       } else {
         // Left / right aligned: the opposite edge of the wrap box stays put.
         let l = (d.x - d.mw / 2) * frameW;
@@ -177,7 +187,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
         const min = 0.12 * frameW;
         if (d.mode === 'left') l = Math.max(Math.min(fx, r - min), r - frameW);
         else r = Math.min(Math.max(fx, l + min), l + frameW);
-        updateCaption(c.id, { maxWidth: +((r - l) / frameW).toFixed(4), x: +((l + r) / 2 / frameW).toFixed(4) });
+        updateCaption(c.id, { maxWidth: +((r - l) / frameW).toFixed(4), x: +((l + r) / 2 / frameW).toFixed(4) }, true);
       }
     }
   };
@@ -185,7 +195,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   const onPointerUp = () => {
     if (drag.current?.moved) endGesture();
     drag.current = null;
-    edSet({ guides: { v: false, h: false }, dragging: false });
+    edSet({ guides: { v: false, h: false }, dragging: false, dragTip: null });
   };
 
   // Word-by-word highlight / typewriter: map words to tokens by index.
@@ -246,7 +256,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   };
   // Premium captions are drawn on the canvas layer; this box is only the hit
   // area + selection handles, sized from the renderer's own layout.
-  const pb = c.style.premium ? premiumBounds(c, frameW, frameH) : null;
+  const pb = isCanvasCaption(c) ? premiumBounds(c, frameW, frameH) : null;
   if (pb) {
     Object.assign(style, { left: pb.x, top: pb.y, width: pb.w, height: pb.h, maxWidth: 'none', transform: 'none', borderRadius: pb.r });
   } else if (st.align === 'left') {
@@ -270,7 +280,7 @@ function CaptionBox({ c, t, frameW, frameH, scale, selected, editing }: {
   };
 
   return (
-    <div ref={boxRef} style={style} role="button" tabIndex={0} aria-label={`Caption: ${c.text.replace(/\n/g, ' ')}`}
+    <div ref={boxRef} data-cap-id={c.id} style={style} role="button" tabIndex={0} aria-label={`Caption: ${c.text.replace(/\n/g, ' ')}`}
       onPointerDown={onPointerDown('move')} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={(e) => { e.stopPropagation(); if (!locked) edSet({ editingId: c.id, playing: false }); }}
       onKeyDown={(e) => { if (e.key === 'Enter' && !editing && !locked) { e.preventDefault(); edSet({ editingId: c.id }); } }}>

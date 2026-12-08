@@ -6,14 +6,14 @@ Preview = export: a shared canvas/WebGL renderer in `shared/` is used by the bro
 
 ## Folder map
 - `frontend/src/store/` Zustand stores: `projectStore.ts` (project + undo), `editorStore.ts` (UI state), `settingsStore.ts`
-- `frontend/src/components/` panels and UI: `Timeline.tsx`, `Player.tsx`, `CompositorCanvas.tsx`, `PremiumCanvas.tsx`, `LeftPanel.tsx`, `PropertiesPanel.tsx`, `LayerProps.tsx`, `LayerRows.tsx`, `LayerHandles.tsx`, `MediaPanel.tsx`, `ExportDialog.tsx`, `TopBar.tsx`
+- `frontend/src/components/` panels and UI: `Timeline.tsx`, `Player.tsx`, `CompositorCanvas.tsx`, `PremiumCanvas.tsx`, `LeftPanel.tsx`, `PropertiesPanel.tsx`, `LayerProps.tsx`, `LayerRows.tsx`, `LayerHandles.tsx`, `BoxSelect.tsx`, `AppliedFx.tsx`, `CurvesEditor.tsx`, `FxThumb.tsx`, `StackOverlay.tsx`, `MediaPanel.tsx`, `LayoutsPanel.tsx`, `BehindPersonPanel.tsx`, `ExportDialog.tsx`, `TopBar.tsx`
 - `frontend/src/lib/` helpers: `projectOps.ts`, `layerOps.ts`, `editorActions.ts`, `api.ts`, `db.ts` (IndexedDB), `presets.ts`, `premium.ts`
 - `frontend/src/pages/` Home, Upload, Editor, Settings; `frontend/src/types.ts` project types
-- `shared/` renderer used by preview AND export: `compositor.ts`, `layers.ts`, `fx.ts`, `captionRenderer.ts`, `premiumPresets.ts`, `textTemplates.ts`
+- `shared/` renderer used by preview AND export: `compositor.ts`, `layers.ts`, `fx.ts`, `captionRenderer.ts`, `premiumPresets.ts`, `textTemplates.ts`, `grade.ts` (temperature / curves / LUT), `filters.ts` (colour filters, Adjust), `pixelFx.ts`, `stack.ts`, `storyPreset.ts`, `beats.ts`
 - `render/` Node export renderer (`compose.ts`, `overlay*.ts`) + snapshot test `snapshot.test.ts`
 - `backend/main.py`, `models.py` (Pydantic, mirror of types.ts), `config.py`, `jobs.py`
-- `backend/routers/` `export`, `fonts`, `media`, `storytelling`, `system`
-- `backend/services/` `ffmpeg_service`, `ass_builder`, `timeline`, `anim`, `media_store`, `fonts`, `storytelling_hints`
+- `backend/routers/` `export`, `fonts`, `media`, `storytelling`, `system`, `timing`
+- `backend/services/` `ffmpeg_service`, `ass_builder`, `timeline`, `anim`, `media_store`, `fonts`, `system_fonts`, `storytelling_hints`, `caption_anim`, `speech_timing`, `word_align`, `google_transcribe`
 - `backend/tests/` pytest (`test_*.py`); `scripts/` setup, run-backend, UI check scripts, sample makers
 - `data/` uploads/exports/projects (never read); `assets/`, `docs/samples/`, `docs/screens/` (never read)
 - `PROGRESS.md` last round; older rounds `docs/progress-archive.md`; decisions/limits `docs/notes/decisions.md`

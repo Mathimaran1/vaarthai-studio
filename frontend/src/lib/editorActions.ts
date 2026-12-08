@@ -2,14 +2,18 @@
 
 import { useEditor } from '../store/editorStore';
 import { getProject, useProjectStore } from '../store/projectStore';
-import { defaultCaptionStyle } from '../store/settingsStore';
-import type { Caption, CaptionStyle, Layer, MediaItem, Project } from '../types';
-import { addLayer, addOverlayMedia, newMediaLayer, pruneTracks } from './layerOps';
+import { defaultCaptionStyle, useSettings } from '../store/settingsStore';
+import type { AudioClip, Caption, CaptionStyle, Layer, MediaItem, Project } from '../types';
+import { formatShort } from './time';
+import { addLayer, addOverlayMedia, newMediaLayer, pruneTracks, setProp } from './layerOps';
+import { animatedProps } from '../../../shared/layers.ts';
 import { ApiError, getMedia, pollJob, uploadMedia } from './api';
 import {
-  addMusicAt, canAddCaptionAt, replaceCaptions, clipAt, clipDur, deleteClip, insertMediaAt, newCaption, placeNewCaption, placeNewCaptionAnywhere, retimeCaption, sortCaptions, splitCaption, videoDuration,
-  splitClip, trimClip, uid,
+  addMusicAt, canAddCaptionAt, captionSlot, replaceCaptions, clipAt, clipDur, deleteClip, insertMediaAt, newCaption, placeNewCaptionAnywhere, retimeCaption, sortCaptions, splitCaption, videoDuration,
+  splitClip, splitMusic, trimClip, uid, FIT_FADE_OUT,
 } from './projectOps';
+import { deleteLine, frameOf, nudgeCaptionPx } from './stackOps';
+import { storyLookId, styleLike } from './storyLooks';
 
 const ed = () => useEditor.getState();
 const update = (fn: (p: Project) => Project) => useProjectStore.getState().update(fn);
@@ -39,20 +43,80 @@ export function splitAtPlayhead() {
     }
     return;
   }
+  const musAt = (id?: string) => p.musicTrack.find((c) => (id ? c.id === id : c.trackStart < time && time < c.trackStart + clipDur(c)));
+  if (selection?.kind === 'music') {
+    const r = musAt(selection.id) && splitMusic(p, selection.id, time);
+    if (r) {
+      update(() => r.project);
+      ed().select({ kind: 'music', id: r.id });
+    }
+    return;
+  }
   const clip = selection?.kind === 'video' ? p.videoTrack.find((c) => c.id === selection.id) : clipAt(p.videoTrack, time);
-  if (clip) update((q) => splitClip(q, clip.id, time));
+  if (clip && splitClip(p, clip.id, time) !== p) {
+    update((q) => splitClip(q, clip.id, time));
+    return;
+  }
+  // No caption / video split here: the music clip under the playhead.
+  const m = !selection ? musAt() : undefined;
+  const r = m && splitMusic(p, m.id, time);
+  if (r) {
+    update(() => r.project);
+    ed().select({ kind: 'music', id: r.id });
+  }
+}
+
+/** Add music at t; when it was trimmed to the video length, say so. */
+export function addMusic(media: MediaItem, t: number) {
+  const box: { clip?: AudioClip } = {};
+  update((p) => {
+    const q = addMusicAt(p, media, t);
+    box.clip = q.musicTrack[q.musicTrack.length - 1];
+    return q;
+  });
+  if (box.clip) musicTrimToast(media, box.clip);
+}
+
+function musicTrimToast(media: MediaItem, clip: AudioClip) {
+  if (clip.out >= media.duration - 0.01) return;
+  const f = (s: number) => formatShort(s).replace(/^0(\d:)/, '$1');
+  ed().toast({ kind: 'info', text: `Music trimmed to the video length (${f(media.duration)} → ${f(clip.trackStart + clipDur(clip))}) with a ${FIT_FADE_OUT} s fade out` });
 }
 
 /** Delete the selection (caption, video clip or music clip). */
 export function deleteSelection() {
-  const { selection } = ed();
+  const { selection, group } = ed();
   if (!selection) return;
-  if (selection.kind === 'caption') update((p) => ({ ...p, captions: p.captions.filter((c) => c.id !== selection.id) }));
+  if (selection.kind === 'caption') {
+    const gone = group.length > 1 && group.includes(selection.id) ? group : [selection.id]; // a group goes together (one undo step)
+    update((p) => ({ ...p, captions: p.captions.filter((c) => !gone.includes(c.id)) }));
+  }
   if (selection.kind === 'video') update((p) => deleteClip(p, selection.id));
   if (selection.kind === 'music') update((p) => ({ ...p, musicTrack: p.musicTrack.filter((c) => c.id !== selection.id) }));
   if (selection.kind === 'layer') update((p) => pruneTracks({ ...p, layers: (p.layers ?? []).filter((l) => l.id !== selection.id) }));
   if (selection.kind === 'transition') update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === selection.id ? { ...c, transitionIn: undefined } : c)) }));
   ed().select(null);
+}
+
+/** Delete key: when a stacked line or the number pop of the selected caption was clicked, remove only that
+ *  (one undo step; the last line is never removed); otherwise delete the selection. */
+export function deleteKey() {
+  const { selection, lineFocus, lineIndex } = ed();
+  if (selection?.kind === 'caption' && lineFocus) {
+    const c = getProject()?.captions.find((x) => x.id === selection.id);
+    if (!c) return;
+    if (lineIndex < 0) {
+      if (c.numberPop) useProjectStore.getState().updateCaption(c.id, (x) => ({ ...x, numberPop: undefined }));
+      ed().set({ lineIndex: 0, lineFocus: false });
+      return;
+    }
+    if ((c.lines?.length ?? 0) > 1) {
+      useProjectStore.getState().updateCaption(c.id, (x) => deleteLine(x, lineIndex));
+      ed().set({ lineIndex: Math.max(0, lineIndex - 1), lineFocus: false });
+    }
+    return;
+  }
+  deleteSelection();
 }
 
 /** Trim: cut the selected item at the playhead, keeping the longer side. */
@@ -107,13 +171,18 @@ export function addCaptionAtPlayhead(style?: CaptionStyle, text = 'New caption')
     ed().toast({ kind: 'info', text: ADD_CAPTION_BLOCKED });
     return false;
   }
-  // Goes at the playhead if there's room, otherwise into the next free gap (inside the video when there is one).
-  const slot = v > 0 ? placeNewCaption(p.captions, t, 2, v) : placeNewCaptionAnywhere(p.captions, t, 2);
+  // In a gap: the gap. Inside a caption: its time is split at the playhead (captionSlot).
+  const slot = captionSlot(p.captions, t, v > 0 ? v : Infinity) ?? (v > 0 ? null : placeNewCaptionAnywhere(p.captions, t, 2));
   if (!slot) {
-    ed().toast({ kind: 'info', text: 'No free space for a caption here. Move the playhead to a gap.' });
+    ed().toast({ kind: 'info', text: 'No room here: this caption is too short to split and the next one starts right after it.' });
     return false;
   }
-  const c = { ...newCaption(slot.start, p.ratio, style || defaultCaptionStyle(p.ratio), text), end: slot.end };
+  // Style of its neighbour (the split caption, else the previous / next one), stacked looks included.
+  const sorted = sortCaptions(p.captions);
+  const near = slot.trim ? sorted.find((x) => x.id === slot.trim!.id)
+    : [...sorted].reverse().find((x) => x.end <= slot.start + 0.001) ?? sorted.find((x) => x.start >= slot.end - 0.001);
+  let c = newCaption(slot.start, p.ratio, style || near?.style || defaultCaptionStyle(p.ratio), text, slot.end - slot.start);
+  if (!style && near) c = styleLike(c, near, p.ratio, storyLookId(useSettings.getState().storyWhite, useSettings.getState().storyThree));
   update((q) => ({
     ...q,
     captions: sortCaptions([
@@ -122,19 +191,37 @@ export function addCaptionAtPlayhead(style?: CaptionStyle, text = 'New caption')
     ]),
   }));
   ed().select({ kind: 'caption', id: c.id });
+  ed().set({ focusCaptionText: c.id, ...(ed().panel === 'captions' ? { captionsTab: 'list' as const } : {}) });
   ed().seek(slot.start);
   return true;
 }
 
-/** Arrow-key nudge of the selected caption (0.5% of the frame). */
-export function nudgeSelected(dx: number, dy: number) {
-  const { selection } = ed();
-  if (selection?.kind !== 'caption') return;
-  useProjectStore.getState().updateCaption(selection.id, (c) => ({
-    ...c,
-    x: Math.min(1, Math.max(0, +(c.x + dx).toFixed(4))),
-    y: Math.min(1, Math.max(0, +(c.y + dy).toFixed(4))),
-  }));
+/**
+ * Arrow-key nudge in export-frame px (Shift = 10 px): the selected caption (a clicked stacked line / number pop only,
+ * else the whole stack) or the selected overlay / text layer (at the playhead, keyframes respected).
+ * Returns false when nothing movable is selected.
+ */
+export function nudgeSelected(dxPx: number, dyPx: number): boolean {
+  const { selection, lineFocus, lineIndex, time } = ed();
+  const p = useProjectStore.getState().project;
+  if (!p) return false;
+  if (selection?.kind === 'caption') {
+    useProjectStore.getState().updateCaption(selection.id, (c) => nudgeCaptionPx(c, dxPx, dyPx, p.ratio, lineFocus ? lineIndex : undefined));
+    return true;
+  }
+  if (selection?.kind === 'layer') {
+    const l = p.layers?.find((x) => x.id === selection.id);
+    if (!l || l.kind === 'sfx' || l.kind === 'adjust') return false;
+    const { W, H } = frameOf(p.ratio);
+    const a = animatedProps(l, time);
+    update((q) => ({
+      ...q,
+      layers: (q.layers ?? []).map((x) => (x.id !== l.id || x.kind === 'sfx' ? x
+        : setProp(setProp(x, 'x', +(a.x + dxPx / W).toFixed(4), time), 'y', +(a.y + dyPx / H).toFixed(4), time))),
+    }));
+    return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -180,11 +267,15 @@ export async function importFiles(files: File[], target: ImportTarget, previewHe
       const res = await up.promise;
       const media: MediaItem = { ...res.media, duration: res.kind === 'image' ? 5 : res.duration };
       let newLayerId = '';
+      const mus: { clip?: AudioClip } = {};
       update((p) => {
         let q = { ...p, media: [...p.media.filter((m) => m.id !== media.id), media] };
         const t = at ?? ed().time;
         if (media.kind === 'audio') {
-          if (target !== 'library') q = addMusicAt(q, media, target === 'music' && at === undefined ? ed().time : t);
+          if (target !== 'library') {
+            q = addMusicAt(q, media, target === 'music' && at === undefined ? ed().time : t);
+            mus.clip = q.musicTrack[q.musicTrack.length - 1];
+          }
         } else if (target === 'overlay') {
           const r = addOverlayMedia(q, media, t);
           q = r.project;
@@ -194,6 +285,7 @@ export async function importFiles(files: File[], target: ImportTarget, previewHe
         return q;
       });
       if (newLayerId) ed().select({ kind: 'layer', id: newLayerId });
+      if (mus.clip) musicTrimToast(media, mus.clip);
       ed().set({ task: { label: `Preparing ${f.name}`, progress: 1 } });
       pollJob(res.jobId, () => undefined).then((j) => {
         if (j.status === 'done' && j.result) patchMediaSilently(media.id, j.result as MediaItem);

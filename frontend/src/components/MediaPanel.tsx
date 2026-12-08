@@ -5,14 +5,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import { importFiles } from '../lib/editorActions';
-import { addMusicAt, insertMediaAt } from '../lib/projectOps';
+import { addMusic, importFiles } from '../lib/editorActions';
+import { insertMediaAt } from '../lib/projectOps';
 import { formatShort } from '../lib/time';
 import type { MediaItem } from '../types';
 import { createPortal } from 'react-dom';
 import { startMediaDrag, useMediaDrag, justDragged } from '../lib/mediaDrag';
 import { addOverlayMedia } from '../lib/layerOps';
-import { Icons } from './ui';
+import { Help, Icons } from './ui';
 
 type Tab = 'All' | 'Videos' | 'Photos' | 'Music';
 const TINTS = ['#2a3b4a', '#2a4036', '#3a2a40', '#40382a', '#2a2f45', '#402a2f'];
@@ -56,7 +56,8 @@ export default function MediaPanel() {
 
   const addAtPlayhead = (m: MediaItem) => {
     const t = useEditor.getState().time;
-    update((p) => (m.kind === 'audio' ? addMusicAt(p, m, t) : insertMediaAt(p, m, t)));
+    if (m.kind === 'audio') addMusic(m, t);
+    else update((p) => insertMediaAt(p, m, t));
   };
 
   const togglePreview = (m: MediaItem) => {
@@ -74,11 +75,13 @@ export default function MediaPanel() {
   };
 
   return (
-    <div className="p-3 flex flex-col gap-2 min-h-full text-[13px]">
+    <div className="p-3 flex flex-col gap-2 text-[13px]">
       <DragGhost />
       <div className="flex items-center gap-2">
-        <h2 className="m-0 text-sm font-semibold flex-1">{tab === 'All' ? 'Import' : tab}</h2>
-        <button type="button" onClick={() => fileRef.current?.click()} className="btn-primary h-8 px-3 text-xs"><Icons.Plus size={13} strokeWidth={2.6} />Import</button>
+        <h2 className="m-0 text-sm font-semibold">{tab === 'All' ? 'Import' : tab === 'Music' ? 'Music library' : tab}</h2>
+        <Help text="Drag any item onto the timeline. + (or double-click) adds it as an overlay on a new track; the film button adds it to the main video." />
+        <span className="flex-1" />
+        <button type="button" onClick={() => fileRef.current?.click()} className={`${tab === 'Music' ? 'btn-soft' : 'btn-primary'} h-8 px-3 text-xs`}><Icons.Plus size={13} strokeWidth={2.6} />Import</button>
         <input ref={fileRef} type="file" multiple accept="video/*,image/*,audio/*,.mp4,.mov,.mkv,.webm,.gif,.webp,.png,.jpg,.jpeg" className="sr-only" tabIndex={-1} aria-hidden="true"
           onChange={(e) => { const f = Array.from(e.target.files || []); e.target.value = ''; void importFiles(f, 'library', previewQuality); }} />
       </div>
@@ -90,7 +93,7 @@ export default function MediaPanel() {
               <div key={m.id} className="group flex flex-col gap-1 touch-none" onPointerDown={(e) => startMediaDrag(e, m)}>
                 <div className="relative aspect-square rounded-lg overflow-hidden cursor-grab" style={{ background: TINTS[i % 6] }} onDoubleClick={() => addOverlay(m)}>
                   {m.thumbUrl && <img src={m.thumbUrl} alt="" className="w-full h-full object-cover" draggable={false} />}
-                  <span className="absolute left-1 bottom-1 bg-black/70 px-1.5 py-px rounded-[3px] text-[10px] text-white">{m.kind === 'image' ? 'Photo' : formatShort(m.duration)}</span>
+                  <span className="absolute left-1 bottom-1 bg-black/70 px-1.5 py-px rounded-[3px] text-[11px] text-white">{m.kind === 'image' ? 'Photo' : formatShort(m.duration)}</span>
                   <button type="button" aria-label={`Add ${m.name} as overlay at the playhead`} title="Add as overlay (new track above Main) at playhead" onClick={() => addOverlay(m)}
                     className="absolute right-1 top-1 w-8 h-8 rounded-md bg-mint text-bg font-extrabold text-[15px] leading-none flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity">+</button>
                   <button type="button" aria-label={`Add ${m.name} to the main video at the playhead`} title="Add to main video at playhead" onClick={() => addAtPlayhead(m)}
@@ -107,7 +110,7 @@ export default function MediaPanel() {
 
       {(tab === 'All' || tab === 'Music') && (
         <div className="flex flex-col gap-1.5">
-          {(music.length > 0 || tab === 'Music') && <span className="text-faint text-xs mt-1">Music and sounds</span>}
+          {music.length > 0 && tab === 'All' && <span className="text-faint text-xs mt-1">Music and sounds</span>}
           {music.map((m) => {
             const inUse = musicTrack.some((c) => c.mediaId === m.id);
             return (
@@ -130,9 +133,6 @@ export default function MediaPanel() {
         </div>
       )}
 
-      <div className="mt-auto border border-dashed border-line3 rounded-lg p-2.5 text-muted text-xs text-center leading-snug">
-        Drag any item onto the timeline. <b className="text-ink">+</b> (or double-click) adds it as an overlay on a new track; <Icons.Film size={11} className="inline -mt-0.5" /> adds it to the main video.
-      </div>
     </div>
   );
 }

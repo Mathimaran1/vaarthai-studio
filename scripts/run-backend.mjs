@@ -11,9 +11,12 @@ const win = process.platform === 'win32';
 const venvPy = join(backend, '.venv', win ? 'Scripts' : 'bin', win ? 'python.exe' : 'python');
 const python = existsSync(venvPy) ? venvPy : win ? 'python' : 'python3';
 
+// HOST / PORT / VAARTHAI_DATA_DIR from the environment (e.g. Docker); local defaults unchanged.
+const host = process.env.HOST || '127.0.0.1';
+const port = process.env.PORT || '8000';
 const args = process.argv.includes('--test')
   ? ['-m', 'pytest', '-q', 'tests']
-  : ['-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8000', '--timeout-graceful-shutdown', '3',
+  : ['-m', 'uvicorn', 'main:app', '--host', host, '--port', port, '--timeout-graceful-shutdown', '3',
      ...(process.argv.includes('--prod') ? [] : ['--reload', '--reload-dir', '.'])];
 
 const child = spawn(python, args, { cwd: backend, stdio: 'inherit' });

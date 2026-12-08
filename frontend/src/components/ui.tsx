@@ -1,7 +1,8 @@
 // Small shared UI building blocks + icon set (inline stroke SVGs, no emoji).
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useSettings } from '../store/settingsStore';
 
 type IconProps = { size?: number; className?: string; strokeWidth?: number };
 const svg = (path: ReactNode, fill = false) =>
@@ -58,9 +59,12 @@ export const Icons = {
   Fit: svg(<><path d="M3 12h18" /><path d="m7 8-4 4 4 4M17 8l4 4-4 4" /></>),
   Layers: svg(<><path d="m12 3 9 5-9 5-9-5z" /><path d="m3 13 9 5 9-5" /></>),
   Image: svg(<><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></>),
+  Behind: svg(<><circle cx="12" cy="8" r="3.5" /><path d="M5 21c.8-4 3.6-6 7-6s6.2 2 7 6" /><path d="M2 12h5M17 12h5" /></>),
   Layout: svg(<><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 10h18" /></>),
   Sparkle: svg(<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 3v4M17 5h4" />),
   Diamond: svg(<path d="m12 3 9 9-9 9-9-9z" />),
+  Chevron: svg(<path d="m9 6 6 6-6 6" />),
+  More: svg(<><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></>),
   Wand: svg(<path d="m4 20 12-12M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 11l.7 1.3 1.3.7-1.3.7L19 15l-.7-1.3L17 13l1.3-.7z" />),
 };
 
@@ -156,14 +160,15 @@ export function Dialog({ title, onClose, children, width = 440, top = true }: {
 }
 
 export function Toasts({ toasts, dismiss }: { toasts: { id: number; kind: string; text: string; action?: { label: string; run: () => void } }[]; dismiss: (id: number) => void }) {
+  // At most 2 on screen (the store already replaces older toasts of the same kind).
   return (
     <div className="fixed bottom-5 right-5 z-[60] flex flex-col gap-2 items-end" aria-live="polite">
-      {toasts.map((t) => (
+      {toasts.slice(-2).map((t) => (
         <div key={t.id} role={t.kind === 'error' ? 'alert' : 'status'}
           className={`flex items-center gap-3 px-4 py-2 rounded-lg border shadow-xl max-w-[560px] ${t.kind === 'error' ? 'bg-[#1c1517] border-[#5a2a30]' : 'bg-raised border-line2'}`}>
           <span className="leading-snug">{t.text}</span>
           {t.action && (
-            <button type="button" className="btn-primary h-8 px-3 text-xs" onClick={() => { t.action!.run(); dismiss(t.id); }}>
+            <button type="button" className="btn-soft h-8 px-3 text-xs" onClick={() => { t.action!.run(); dismiss(t.id); }}>
               {t.action.label}
             </button>
           )}
@@ -173,6 +178,130 @@ export function Toasts({ toasts, dismiss }: { toasts: { id: number; kind: string
         </div>
       ))}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Panel building blocks: one look for every panel (12 px padding, 8 px gaps,
+// 11 px muted section titles, 88 px label column).
+// ---------------------------------------------------------------------------
+
+/** Small "?" with the explanation as a tooltip (replaces permanent help paragraphs). */
+export function Help({ text }: { text: string }) {
+  return (
+    <span role="img" aria-label={`Help: ${text}`} title={text} tabIndex={0}
+      className="inline-flex items-center justify-center w-4 h-4 shrink-0 rounded-full border border-line3 text-[11px] leading-none text-muted cursor-help normal-case font-normal tracking-normal">?</span>
+  );
+}
+
+/** Panel header: item type + name on one line, optional muted detail and at most one action. */
+export function PanelHeader({ title, detail, action }: { title: ReactNode; detail?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="h-10 shrink-0 flex items-center gap-2 px-3 border-b border-line min-w-0">
+      <h2 className="m-0 text-[13px] font-semibold truncate">{title}</h2>
+      {detail != null && <span className="text-xs text-muted tabular-nums truncate">{detail}</span>}
+      <span className="flex-1" />
+      {action}
+    </div>
+  );
+}
+
+/**
+ * Collapsible section with a chevron. Open / closed is remembered per `id` (settings), closed by default.
+ * `open` forces it open (no chevron) for always-visible groups like "Basics".
+ */
+export function Section({ id, title, help, children, defaultOpen = false, open: forced, actions, className = '' }: {
+  id: string; title: ReactNode; help?: string; children: ReactNode; defaultOpen?: boolean; open?: boolean; actions?: ReactNode; className?: string;
+}) {
+  const stored = useSettings((s) => s.sections[id]);
+  const setSection = useSettings((s) => s.setSection);
+  const open = forced ?? stored ?? defaultOpen;
+  const head = (
+    <>
+      <span className="sec-head truncate">{title}</span>
+      {help && <Help text={help} />}
+    </>
+  );
+  return (
+    <section aria-label={typeof title === 'string' ? title : undefined} className={`flex flex-col border-t border-line pt-2 first:border-t-0 first:pt-0 ${className}`}>
+      <div className="flex items-center gap-2 min-h-7">
+        {forced ? <div className="flex items-center gap-2 flex-1 min-w-0">{head}</div> : (
+          <button type="button" aria-expanded={open} onClick={() => setSection(id, !open)}
+            className="flex items-center gap-1.5 flex-1 min-w-0 h-7 text-left rounded-none">
+            <Icons.Chevron size={13} className={`shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`} />
+            {head}
+          </button>
+        )}
+        {actions}
+      </div>
+      {open && <div className="flex flex-col gap-2 pt-2 pb-1 min-w-0">{children}</div>}
+    </section>
+  );
+}
+
+/** Always-open group in a left panel: 13 px title with the explanation in a "?" tooltip. */
+export function PanelGroup({ title, hint, children, action }: { title: string; hint?: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2">
+      <div className="flex items-center gap-2 min-h-7">
+        <h3 className="m-0 text-[13px] font-semibold truncate">{title}</h3>
+        {hint && <Help text={hint} />}
+        <span className="flex-1" />
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Label (fixed 88 px, muted) + control. */
+export function FieldRow({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`prop-row text-xs ${className}`}>
+      <span className="prop-label" title={label}>{label}</span>
+      <div className="min-w-0 flex items-center gap-2">{children}</div>
+    </div>
+  );
+}
+
+export type MoreItem = { label: string; run: () => void; title?: string; aria?: string; danger?: boolean; disabled?: boolean };
+
+/** "⋯ More" button with a small menu for secondary actions. */
+export function MoreMenu({ items, label = 'More', className = '', iconOnly = false }: { items: MoreItem[]; label?: string; className?: string; iconOnly?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); } };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', key, true);
+    return () => { window.removeEventListener('pointerdown', close, true); window.removeEventListener('keydown', key, true); };
+  }, [open]);
+  return (
+    <div ref={ref} className={`relative shrink-0 ${className}`}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={iconOnly ? label : undefined} title={label}
+        onClick={() => setOpen((v) => !v)} className={`btn-soft h-8 text-xs ${iconOnly ? 'w-8 px-0' : 'px-2.5'}`}>
+        <Icons.More size={16} />{!iconOnly && label}
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-9 z-30 min-w-[200px] bg-raised border border-line2 rounded-lg p-1 shadow-xl flex flex-col">
+          {items.map((it) => (
+            <button key={it.label} role="menuitem" type="button" disabled={it.disabled} title={it.title} aria-label={it.aria}
+              onClick={() => { setOpen(false); it.run(); }}
+              className={`w-full min-h-8 px-2 py-1 rounded-md text-left text-[13px] hover:bg-hover disabled:opacity-40 ${it.danger ? 'text-[#ffb4b4]' : 'text-ink'}`}>{it.label}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Destructive action: red text, soft background, full width at the bottom of a panel. */
+export function DangerButton({ children, onClick, className = '' }: { children: ReactNode; onClick: () => void; className?: string }) {
+  return (
+    <button type="button" onClick={onClick}
+      className={`btn-soft h-8 text-xs font-normal !text-[#ffb4b4] hover:!bg-[#2a1a1d] ${className}`}>{children}</button>
   );
 }
 

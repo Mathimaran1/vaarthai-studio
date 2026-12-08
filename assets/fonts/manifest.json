@@ -95,6 +95,11 @@
     "italic": true
   },
   {
+    "family": "VSP Gelasio 400",
+    "file": "Gelasio-400.ttf",
+    "italic": false
+  },
+  {
     "family": "VSP Noto Sans Tamil 700",
     "file": "Noto-Sans-Tamil-700.ttf",
     "italic": false

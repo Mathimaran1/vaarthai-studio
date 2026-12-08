@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks
@@ -10,7 +11,7 @@ from fastapi import APIRouter, BackgroundTasks
 from config import EXPORTS_DIR
 from jobs import FriendlyError, Job, create_job, run_job
 from models import Caption, CaptionStyle, ExportRequest
-from services import ass_builder, ffmpeg_service, media_store
+from services import ass_builder, ffmpeg_service, media_store, speech_timing
 from services.timeline import resolve_music_clips, resolve_video_clips
 
 router = APIRouter(prefix="/api", tags=["export"])
@@ -48,10 +49,10 @@ def _export(job: Job, req: ExportRequest, video: list[dict], music: list[dict]) 
 
     burn = req.burnIn and captions and not req.project.tracks.captions.hidden
     use_canvas = req.mode == "quality" and ffmpeg_service.node_available()
-    if req.mode == "quality" and not use_canvas and any(c.style.premium for c in captions):
-        job.warnings.append("Premium styles need Node.js (npm run setup). They were exported as simple styles.")
-    premium = [c for c in captions if c.style.premium] if (burn and (use_canvas or compose)) else []
-    simple = [c if not c.style.premium else premium_to_simple(c) for c in captions if c not in premium] if burn else []
+    if req.mode == "quality" and not use_canvas and any(is_canvas(c) for c in captions):
+        job.warnings.append("Premium and stacked styles need Node.js (npm run setup). They were exported as simple styles.")
+    premium = [c for c in captions if is_canvas(c)] if (burn and (use_canvas or compose)) else []
+    simple = [premium_to_simple(c) if c.style.premium else c for c in captions if c not in premium] if burn else []
 
     ass_file = None
     if simple:
@@ -65,9 +66,12 @@ def _export(job: Job, req: ExportRequest, video: list[dict], music: list[dict]) 
         job_file = out_dir / "compose.json"
         job_file.write_text(json.dumps(compose_job(pj, video, premium, W, H, req.fps, total)), encoding="utf-8")
         main_audio, extra_audio = gather_audio(pj, video, music)
-        ffmpeg_service.render_composite(job_file, out_dir / "compose.log", (W, H), req.fps, total, main_audio, extra_audio,
-                                        ass_file, out, job, lambda p: job.update(0.01 + p * 0.98))
-        return finish(job, req, out, out_dir, base, captions, W, H)
+        ducks = duck_segments(job, pj, video, any(a.get("duck") for a in extra_audio))
+        loud = ffmpeg_service.render_composite(job_file, out_dir / "compose.log", (W, H), req.fps, total, main_audio,
+                                               extra_audio, ass_file, out, job, lambda p: job.update(0.01 + p * 0.98),
+                                               normalize=req.audio.normalize, cleanup=("strong" if req.audio.strong else True) if req.audio.cleanup else False,
+                                               duck_segments=ducks)
+        return finish(job, req, out, out_dir, base, captions, W, H, loud)
 
     overlay = None
     if premium:
@@ -79,19 +83,37 @@ def _export(job: Job, req: ExportRequest, video: list[dict], music: list[dict]) 
         overlay = {"job": job_file, "log": out_dir / "overlay.log",
                    "mask": any((c.style.premium or {}).get("box", {}).get("frost") for c in premium)}
 
+    ducks = duck_segments(job, pj, video, any(m.get("duck") for m in music))
     job.update(0.01, f"Rendering {W}×{H}")
     out = out_dir / f"{base}.mp4"
-    ffmpeg_service.render_export(video, music, (W, H), req.fps, ass_file, out, job,
-                                 lambda p: job.update(0.01 + p * 0.98), background=req.project.background,
-                                 hide_video=req.project.tracks.video.hidden, mute_video=req.project.tracks.video.muted,
-                                 overlay=overlay)
+    loud = ffmpeg_service.render_export(video, music, (W, H), req.fps, ass_file, out, job,
+                                        lambda p: job.update(0.01 + p * 0.98), background=req.project.background,
+                                        hide_video=req.project.tracks.video.hidden, mute_video=req.project.tracks.video.muted,
+                                        overlay=overlay, normalize=req.audio.normalize, cleanup=("strong" if req.audio.strong else True) if req.audio.cleanup else False,
+                                        duck_segments=ducks)
 
-    return finish(job, req, out, out_dir, base, captions, W, H)
+    return finish(job, req, out, out_dir, base, captions, W, H, loud)
 
 
-def finish(job: Job, req: ExportRequest, out, out_dir, base, captions, W, H) -> dict:
+def duck_segments(job: Job, pj, video: list[dict], any_duck: bool) -> list[tuple[float, float]]:
+    """Speech_Segments of the main voice (timeline audio, Adaptive_Threshold) when a music clip ducks."""
+    if not any_duck or pj.tracks.video.muted:
+        return []
+    job.update(0.005, "Finding the voice")
+    with tempfile.TemporaryDirectory() as d:
+        wav = Path(d) / "voice.wav"
+        ffmpeg_service.build_timeline_audio(video, wav, job)
+        return speech_timing.voice_segments(wav)
+
+
+def finish(job: Job, req: ExportRequest, out, out_dir, base, captions, W, H, loud: dict | None = None) -> dict:
     result = {"video": f"/data/exports/{job.id}/{out.name}", "width": W, "height": H,
               "sizeBytes": out.stat().st_size}
+    if loud:
+        if loud.get("warning"):
+            job.warnings.append(loud["warning"])
+        elif loud.get("before") and loud.get("after"):
+            result["loudness"] = {"before": loud["before"], "after": loud["after"]}
     if req.extras.srt:
         (out_dir / f"{base}.srt").write_text(ass_builder.build_srt(captions), encoding="utf-8")
         result["srt"] = f"/data/exports/{job.id}/{base}.srt"
@@ -102,11 +124,24 @@ def finish(job: Job, req: ExportRequest, out, out_dir, base, captions, W, H) -> 
     return result
 
 
+def is_canvas(c: Caption) -> bool:
+    """Drawn by the canvas renderer: premium style or stacked lines (frontend isCanvasCaption)."""
+    return bool(c.style.premium) or (c.stacked and bool(c.lines))
+
+
 def render_caption(c: Caption) -> dict:
-    """Caption in the shape shared/captionRenderer.ts expects."""
-    return {"id": c.id, "text": c.text, "start": c.start, "end": c.end, "x": c.x, "y": c.y, "maxWidth": c.maxWidth,
-            "align": c.style.align,
-            "words": [w.model_dump(exclude_none=True) for w in (c.words or [])] or None, "preset": c.style.premium}
+    """Caption in the shape shared/captionRenderer.ts expects (same as frontend toRenderCaption)."""
+    out = {"id": c.id, "text": c.text, "start": c.start, "end": c.end, "x": c.x, "y": c.y, "maxWidth": c.maxWidth,
+           "align": c.style.align,
+           "words": [w.model_dump(exclude_none=True) for w in (c.words or [])] or None, "preset": c.style.premium or {}}
+    if c.stacked and c.lines:
+        out["lines"] = c.lines
+        out["lineTiming"] = c.lineTiming
+        if c.lineIn:
+            out["lineIn"] = c.lineIn
+        if c.numberPop:
+            out["numberPop"] = c.numberPop
+    return out
 
 
 # Premium font -> closest libass caption font (fast export).
@@ -145,10 +180,18 @@ def premium_to_simple(c: Caption) -> Caption:
 SFX_DIR = Path(__file__).resolve().parents[2] / "assets" / "sfx"
 
 
+def frame_active(f) -> bool:
+    """A main-clip frame that differs from the plain fit (zoom / pan / offset)."""
+    if not f:
+        return False
+    return abs((f.get("scale") or 1) - 1) > 1e-3 or any(abs(f.get(k) or 0) > 1e-3 for k in ("panX", "panY", "x", "y"))
+
+
 def needs_compositor(pj) -> bool:
-    """Layers, transitions, effects or speed changes need the full canvas compositor."""
+    """Layers, transitions, effects, speed changes or a framed clip need the full canvas compositor."""
     return bool(pj.layers) or any(
-        (c.speed or 1.0) != 1.0 or c.effects or c.transitionIn for c in pj.videoTrack)
+        (c.speed or 1.0) != 1.0 or c.effects or c.transitionIn or frame_active(c.frame)
+        or any(frame_active(r.get("frame")) for r in (c.frames or [])) for c in pj.videoTrack)
 
 
 def _media_file(mid: str) -> dict:
@@ -177,7 +220,10 @@ def compose_job(pj, video: list[dict], premium: list[Caption], W: int, H: int, f
     clips, t = [], 0.0
     for c in sorted(pj.videoTrack, key=lambda c: c.trackStart):
         clips.append({"id": c.id, "mediaId": c.mediaId, "trackStart": t, "in": c.in_, "out": c.out,
-                      "speed": c.speed or 1.0, "effects": c.effects, "transitionIn": c.transitionIn})
+                      "speed": c.speed or 1.0, "effects": c.effects, "transitionIn": c.transitionIn, "frame": c.frame,
+                      # ranges are timeline seconds: follow the clip when the track is packed
+                      "frames": [{**r, "start": r.get("start", 0) + t - c.trackStart, "end": r.get("end", 0) + t - c.trackStart}
+                                 for r in (c.frames or [])] or None})
         t += c.duration
     return {
         "width": W, "height": H, "fps": fps, "duration": total, "files": files,
@@ -215,5 +261,6 @@ def gather_audio(pj, video: list[dict], music: list[dict]) -> tuple[list[dict], 
                 extra.append({"path": str(p), "in": 0.0, "out": float(l["end"]) - float(l["start"]), "speed": 1.0,
                               "start": float(l["start"]), "volume": float(l.get("volume", 1))})
     for m in music:
-        extra.append({"path": str(m["path"]), "in": m["in"], "out": m["out"], "speed": 1.0, "start": m["trackStart"], "volume": m["volume"]})
+        extra.append({"path": str(m["path"]), "in": m["in"], "out": m["out"], "speed": 1.0, "start": m["trackStart"], "volume": m["volume"],
+                      "duck": m.get("duck", False), "fadeIn": m.get("fadeIn", 0.0), "fadeOut": m.get("fadeOut", 0.0)})
     return main, extra

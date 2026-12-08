@@ -41,6 +41,7 @@ FONTS = [
     ("VSP Tinos 400i", G + "ofl/tinos/Tinos-Italic.ttf", None, True),
     ("VSP Tinos 700", G + "ofl/tinos/Tinos-Bold.ttf", None, False),
     ("VSP Tinos 700i", G + "ofl/tinos/Tinos-BoldItalic.ttf", None, True),
+    ("VSP Gelasio 400", G + "ofl/gelasio/Gelasio%5Bwght%5D.ttf", 400, False),
     ("VSP Noto Sans Tamil 700", G + "ofl/notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf", 700, False),
 ]
 

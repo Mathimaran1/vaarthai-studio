@@ -35,8 +35,10 @@
 - **Overlay defaults**: transparent or animated media is added at half the frame width with its own aspect ratio (a logo stays a logo). Other media fills the frame like B-roll.
 - **Looping/frozen overlays**: trimming changes only their length, not the source range.
 - **Dev-only test hook**: `window.__vs` (project + editor stores) exists only under `vite dev` and is used by the check scripts. Production builds don't include it.
+- **Time with Google (first optional cloud feature)**: off until the user saves their own Google AI Studio key in Settings (stored in data/settings.json, mode 600; the API only says `hasKey`). Only the timeline audio (16 kHz mono FLAC, ≤ 4.5 min chunks, inline base64) goes to `gemini-3.5-transcribe` `generateContent` with `audioTranscriptionConfig.wordTimestamp`; requests are spaced for the free tier (3 RPM, 10K TPM). Tamil isn't a listed locale, so language is auto-detected and Tamil-script output is transliterated before the DP word match (`services/word_align.py`). The user's text and lines are never changed; below 40 % matched words the times follow Google's speech by word count, with a warning.
 
 ## Not verified in this environment / known limits
+- **Time with Google** was built and tested with mocked HTTP only (no key on this machine); the real response shape follows the docs' JSON sample.
 
 - **Remove background** quality depends on the photo. u2net is a general model: hair and fine edges can be rough. The first run needs internet to download the model.
 

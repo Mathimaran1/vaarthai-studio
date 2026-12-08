@@ -5,6 +5,7 @@ import json
 
 from fastapi import APIRouter, Body, HTTPException
 
+import config
 from config import MAX_UPLOAD_BYTES, MAX_VIDEO_SECONDS, PROJECTS_DIR
 from jobs import get_job
 from services import ffmpeg_service, media_store
@@ -12,12 +13,14 @@ from services import ffmpeg_service, media_store
 router = APIRouter(prefix="/api", tags=["system"])
 
 
+@router.get("/system")
 @router.get("/system/check")
 def check():
     return {
         "ffmpeg": ffmpeg_service.available(),
         "premium": ffmpeg_service.node_available(),
         "limits": {"maxSeconds": MAX_VIDEO_SECONDS, "maxBytes": MAX_UPLOAD_BYTES},
+        "ephemeral": config.EPHEMERAL,
     }
 
 

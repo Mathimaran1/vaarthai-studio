@@ -152,13 +152,13 @@ def make_proxy(src: Path, dst: Path, height: int, duration: float, job: Job, on_
 
 def make_alpha_proxy(src: Path, dst: Path, height: int, duration: float, job: Job, on_progress,
                      decode_args: list[str] | None = None, has_audio: bool = False) -> None:
-    """WebM VP9 copy that keeps transparency (browsers draw it with alpha). Never upscales."""
+    """WebM (VP8) copy that keeps transparency (browsers draw it with alpha). Never upscales."""
     tmp = dst.with_suffix(".tmp.webm")
     scale = (f"scale='if(gt(iw,ih),-2,min(ih,{height}))':'if(gt(iw,ih),min(ih,{height}),-2)'" if height > 0
              else "scale=trunc(iw/2)*2:trunc(ih/2)*2")
     args = [*(decode_args or []), "-i", str(src), "-vf", f"fps=30,{scale},format=yuva420p",
-            "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-b:v", "0", "-crf", "32",
-            "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1"]
+            "-c:v", "libvpx", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", "-threads", "4", "-crf", "12", "-b:v", "6M",
+            "-deadline", "realtime", "-cpu-used", "8"]  # VP8 + alpha: about 4x faster than VP9 alpha, plays with transparency in Chromium
     args += ["-c:a", "libopus", "-b:a", "96k"] if has_audio else ["-an"]
     run_ffmpeg([*args, str(tmp)], job, duration, on_progress)
     tmp.replace(dst)
@@ -305,6 +305,157 @@ def detect_speech_regions_ffmpeg(wav: Path, noise_db: int = -32, min_silence: fl
 
 
 # ---------------------------------------------------------------------------
+# Audio finishing at export: voice cleanup, ducking, two-pass loudnorm
+# ---------------------------------------------------------------------------
+
+CLEANUP_FILTER = "highpass=f=80,afftdn=nr=12:nf=-40:tn=1"
+# Noisy phone / room recordings: narrower band and a stronger denoise that keeps tracking the noise as it changes
+# (no compressor: its make-up gain would lift the hiss between words again).
+CLEANUP_STRONG = "highpass=f=100,lowpass=f=12000,afftdn=nr=24:nf=-40:tn=1"
+LOUDNORM_TARGET = "I=-14:TP=-1:LRA=11"
+DUCK_MAX_SEGMENTS = 300
+LOUDNESS_WARNING = "Loudness not normalised: could not measure"
+
+
+def voice_chain(label: str, cleanup, out: str) -> str:
+    """Filter for the main voice: cleanup (True = light: 80 Hz high-pass + gentle afftdn; "strong" = CLEANUP_STRONG) or a passthrough."""
+    flt = CLEANUP_STRONG if cleanup == "strong" else CLEANUP_FILTER if cleanup else "anull"
+    return f"{label}{flt}{out}"
+
+
+def merge_duck_segments(segments: list[tuple[float, float]], attack: float = 0.2, release: float = 0.4,
+                        limit: int = DUCK_MAX_SEGMENTS) -> list[tuple[float, float]]:
+    """Merge segments closer than attack + release (the music stays down through short pauses);
+    if more than `limit` remain, merge with a 1 s gap until at most `limit` are left."""
+    segs = sorted((float(s), float(e)) for s, e in segments if e > s)
+
+    def merge(gap: float) -> list[tuple[float, float]]:
+        out: list[tuple[float, float]] = []
+        for s, e in segs:
+            if out and s - out[-1][1] < gap:
+                out[-1] = (out[-1][0], max(out[-1][1], e))
+            else:
+                out.append((s, e))
+        return out
+
+    gap = attack + release
+    merged = merge(gap)
+    gap = max(gap, 1.0)
+    while len(merged) > limit:
+        segs = merged
+        merged = merge(gap)
+        gap += 1.0
+    return merged
+
+
+def duck_db_expr(segments: list[tuple[float, float]], depth_db: float = -12.0, attack: float = 0.2,
+                 release: float = 0.4) -> str:
+    """Duck gain in dB as an FFmpeg expression of `t` (same math as shared/audioDuck.ts duckGainDb).
+    After merging, the segments' [s, e + release] ranges never overlap, so a sum equals duckGainDb's min.
+    Empty → '0'."""
+    segs = merge_duck_segments(segments, attack, release)
+    if not segs:
+        return "0"
+    d, a, r = depth_db, attack, release
+    terms = [
+        f"if(between(t,{s:.3f},{e + r:.3f}),if(lt(t,{s + a:.3f}),{d}*(t-{s:.3f})/{a},"
+        f"if(lte(t,{e:.3f}),{d},{d}*(1-(t-{e:.3f})/{r}))),0)"
+        for s, e in segs
+    ]
+    return "+".join(terms)
+
+
+def fade_filters(dur: float, fade_in: float = 0.0, fade_out: float = 0.0) -> str:
+    """',afade=…' filters for a clip whose stream starts at 0 (after atrim/asetpts, before adelay); `dur` is the
+    clip's length in that stream. Fades are clamped to the clip length."""
+    out = ""
+    fi = min(max(0.0, float(fade_in or 0.0)), dur)
+    fo = min(max(0.0, float(fade_out or 0.0)), dur)
+    if fi > 0.001:
+        out += f",afade=t=in:st=0:d={fi:.3f}"
+    if fo > 0.001:
+        out += f",afade=t=out:st={max(0.0, dur - fo):.3f}:d={fo:.3f}"
+    return out
+
+
+def duck_expr(segments: list[tuple[float, float]], depth_db: float = -12.0, attack: float = 0.2,
+              release: float = 0.4) -> str:
+    """',volume=…:eval=frame' filter that ducks music under the voice; '' when there are no segments (0 dB)."""
+    if not merge_duck_segments(segments, attack, release):
+        return ""
+    return f",volume='pow(10,({duck_db_expr(segments, depth_db, attack, release)})/20)':eval=frame"
+
+
+_LOUDNORM_KEYS = ("input_i", "input_tp", "input_lra", "input_thresh", "target_offset")
+
+
+def parse_loudnorm_json(stderr: str) -> Optional[dict]:
+    """Last JSON block printed by `loudnorm=print_format=json` → floats; None when missing or not finite."""
+    import math
+
+    start = stderr.rfind("{")
+    end = stderr.rfind("}")
+    if start < 0 or end < start:
+        return None
+    try:
+        data = json.loads(stderr[start:end + 1])
+        out = {k: float(data[k]) for k in _LOUDNORM_KEYS}
+    except (ValueError, KeyError, TypeError):
+        return None
+    return out if all(math.isfinite(v) for v in out.values()) else None
+
+
+def measure_loudness(path: Path) -> Optional[dict]:
+    """loudnorm measuring pass: {input_i, input_tp, input_lra, input_thresh, target_offset} or None."""
+    try:
+        err = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-i", str(path), "-vn",
+                              "-af", f"loudnorm={LOUDNORM_TARGET}:print_format=json", "-f", "null", "-"],
+                             capture_output=True, text=True, timeout=1800).stderr
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return parse_loudnorm_json(err)
+
+
+def _lufs(m: dict) -> dict:
+    return {"I": round(m["input_i"], 1), "TP": round(m["input_tp"], 1), "LRA": round(m["input_lra"], 1)}
+
+
+def loudnorm_two_pass(src: Path, dst: Path, job: Optional[Job], on_progress, duration: float) -> dict:
+    """`src` (video + PCM audio) → `dst` mp4 at -14 LUFS / -1 dBTP / LRA 11 (two-pass, linear).
+    Returns {before, after}; when pass 1 cannot be measured the audio is only encoded and
+    {"warning": LOUDNESS_WARNING} is returned."""
+    before = measure_loudness(src)
+    tail = ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(dst)]
+    if before is None:
+        run_ffmpeg(["-i", str(src), "-map", "0:v?", "-map", "0:a?", "-af", "aresample=48000,aformat=channel_layouts=stereo", *tail],
+                   job, duration, on_progress)
+        return {"warning": LOUDNESS_WARNING}
+    ln = (f"loudnorm={LOUDNORM_TARGET}:measured_I={before['input_i']}:measured_TP={before['input_tp']}"
+          f":measured_LRA={before['input_lra']}:measured_thresh={before['input_thresh']}"
+          f":offset={before['target_offset']}:linear=true,aresample=48000,aformat=channel_layouts=stereo")
+    run_ffmpeg(["-i", str(src), "-map", "0:v?", "-map", "0:a?", "-af", ln, *tail], job, duration, on_progress)
+    after = measure_loudness(dst)
+    return {"before": _lufs(before), "after": _lufs(after) if after else None}
+
+
+def _audio_out(out: Path, normalize: bool) -> tuple[list[str], Path]:
+    """Audio codec args + render target: PCM into `_mix.mkv` before loudnorm, else AAC straight into the mp4."""
+    if normalize:
+        return ["-c:a", "pcm_s16le"], out.with_name("_mix.mkv")
+    return ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"], out
+
+
+def _finish_audio(mix: Path, out: Path, normalize: bool, job: Job, on_progress, total: float) -> Optional[dict]:
+    """Second stage of a normalised export (render took 0–90 % of the progress)."""
+    if not normalize:
+        return None
+    try:
+        return loudnorm_two_pass(mix, out, job, (lambda p: on_progress(0.9 + 0.1 * p)) if on_progress else None, total)
+    finally:
+        mix.unlink(missing_ok=True)
+
+
+# ---------------------------------------------------------------------------
 # Export
 # ---------------------------------------------------------------------------
 
@@ -360,10 +511,14 @@ def render_export(
     hide_video: bool = False,
     mute_video: bool = False,
     overlay: Optional[dict] = None,
-) -> None:
-    """One FFmpeg command: trim+concat clips -> scale/pad -> ass -> amix music -> x264.
+    normalize: bool = False,
+    cleanup: bool = False,
+    duck_segments: Optional[list[tuple[float, float]]] = None,
+) -> Optional[dict]:
+    """One FFmpeg command: trim+concat clips -> scale/pad -> ass -> voice cleanup -> amix (ducked) music -> x264,
+    then two-pass loudnorm when `normalize` (returns its {before, after} or {warning}).
 
-    video_clips: {path, kind, hasAudio, in, out}; music_clips: {path, in, out, trackStart, volume}.
+    video_clips: {path, kind, hasAudio, in, out}; music_clips: {path, in, out, trackStart, volume, duck}.
     """
     W, H = size
     pad = "0x" + (background.lstrip("#")[:6] if re.fullmatch(r"#?[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", background or "") else "000000")
@@ -409,7 +564,9 @@ def render_export(
     feeder = None
     if overlay is not None:
         feeder = start_overlay_renderer(Path(overlay["job"]), Path(overlay["log"]))
-    aout = "[ca]"
+    filters.append(voice_chain("[ca]", cleanup, "[voice]"))
+    aout = "[voice]"
+    duck = duck_expr(duck_segments or [])
     music_labels = []
     for j, m in enumerate(music_clips):
         dur = max(0.05, m["out"] - m["in"])
@@ -419,14 +576,17 @@ def render_export(
         delay = int(round(m["trackStart"] * 1000))
         filters.append(
             f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration={dur:.3f},"
-            f"asetpts=PTS-STARTPTS,volume={max(0.0, m.get('volume', 1.0)):.3f},adelay={delay}|{delay}[m{j}]"
+            f"asetpts=PTS-STARTPTS,volume={max(0.0, m.get('volume', 1.0)):.3f}"
+            f"{fade_filters(dur, m.get('fadeIn', 0.0), m.get('fadeOut', 0.0))},adelay={delay}|{delay}"
+            f"{duck if m.get('duck') else ''}[m{j}]"
         )
         music_labels.append(f"[m{j}]")
         idx += 1
     if music_labels:
         n = len(music_labels) + 1
-        # amix divides each input by n; the trailing volume restores levels.
-        filters.append(f"[ca]{''.join(music_labels)}amix=inputs={n}:duration=first:dropout_transition=0,volume={n}[outa]")
+        # normalize=0: plain sum. (amix's default divides by the inputs still playing, so a fixed make-up gain
+        # boosted the voice once shorter inputs ended.)
+        filters.append(f"[voice]{''.join(music_labels)}amix=inputs={n}:duration=first:dropout_transition=0:normalize=0[outa]")
         aout = "[outa]"
 
     if feeder is not None:
@@ -436,13 +596,16 @@ def render_export(
         vout = "[premium]"
         idx += 1
 
+    audio_args, target = _audio_out(out, normalize)
     args += [
         "-filter_complex", ";".join(filters),
         "-map", vout, "-map", aout,
         "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-r", str(fps), "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{total:.3f}", str(out),
+        *audio_args, "-t", f"{total:.3f}", str(target),
     ]
-    run_ffmpeg(args, job, total, on_progress, env=fontconfig_env() if ass_file is not None else None, feeder=feeder)
+    render_progress = (lambda p: on_progress(0.9 * p)) if (normalize and on_progress) else on_progress
+    run_ffmpeg(args, job, total, render_progress, env=fontconfig_env() if ass_file is not None else None, feeder=feeder)
+    return _finish_audio(target, out, normalize, job, on_progress, total)
 
 
 # ---------------------------------------------------------------------------
@@ -504,13 +667,17 @@ def render_composite(
     out: Path,
     job: Job,
     on_progress,
-) -> None:
+    normalize: bool = False,
+    cleanup: bool = False,
+    duck_segments: Optional[list[tuple[float, float]]] = None,
+) -> Optional[dict]:
     """Video = compositor frames (pipe:0) [+ libass captions]; audio = main voice
-    (concatenated in timeline order, time-stretched for speed) + extra sources
-    (overlay audio, music, sound effects) placed with adelay and mixed.
+    (concatenated in timeline order, time-stretched for speed, optional cleanup) + extra sources
+    (overlay audio, music, sound effects) placed with adelay and mixed; ducked music follows
+    `duck_segments`. With `normalize`, a two-pass loudnorm follows (returns {before, after} or {warning}).
 
     main_audio: [{path|None, in, out, speed}] in timeline order (None = silence)
-    extra_audio: [{path, in, out, speed, start, volume}]
+    extra_audio: [{path, in, out, speed, start, volume, duck?}]
     """
     W, H = size
     feeder = start_compositor(job_file, log_file)
@@ -533,9 +700,11 @@ def render_composite(
             filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[m{i}]")
         labels.append(f"[m{i}]")
     if labels:
-        filters.append(f"{''.join(labels)}concat=n={len(labels)}:v=0:a=1,apad=whole_dur={total:.3f}[main]")
+        filters.append(f"{''.join(labels)}concat=n={len(labels)}:v=0:a=1,apad=whole_dur={total:.3f}[mainraw]")
     else:
-        filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={total:.3f}[main]")
+        filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={total:.3f}[mainraw]")
+    filters.append(voice_chain("[mainraw]", cleanup, "[main]"))
+    duck = duck_expr(duck_segments or [])
 
     # Overlays, music, sound effects.
     mix = ["[main]"]
@@ -547,11 +716,13 @@ def render_composite(
         args += ["-ss", f"{a['in']:.3f}", "-t", f"{span:.3f}", "-i", str(a["path"])]
         delay = int(round(a["start"] * 1000))
         filters.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration={span:.3f},"
-                       f"asetpts=PTS-STARTPTS{atempo_chain(speed)},volume={a.get('volume', 1.0):.3f},adelay={delay}|{delay}[x{j}]")
+                       f"asetpts=PTS-STARTPTS{atempo_chain(speed)},volume={a.get('volume', 1.0):.3f}"
+                       f"{fade_filters(span / speed, a.get('fadeIn', 0.0), a.get('fadeOut', 0.0))},adelay={delay}|{delay}"
+                       f"{duck if a.get('duck') else ''}[x{j}]")
         mix.append(f"[x{j}]")
         idx += 1
     if len(mix) > 1:
-        filters.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:dropout_transition=0,volume={len(mix)}[aout]")
+        filters.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:dropout_transition=0:normalize=0[aout]")  # plain sum, see above
     else:
         filters.append("[main]anull[aout]")
 
@@ -561,7 +732,10 @@ def render_composite(
         vout += f",ass='{escape_filter_path(ass_file)}'{fonts}"
     filters.append(vout + "[vout]")
 
+    audio_args, target = _audio_out(out, normalize)
     args += ["-filter_complex", ";".join(filters), "-map", "[vout]", "-map", "[aout]",
              "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-r", str(fps), "-pix_fmt", "yuv420p",
-             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{total:.3f}", str(out)]
-    run_ffmpeg(args, job, total, on_progress, env=fontconfig_env() if ass_file is not None else None, feeder=feeder)
+             *audio_args, "-t", f"{total:.3f}", str(target)]
+    render_progress = (lambda p: on_progress(0.9 * p)) if (normalize and on_progress) else on_progress
+    run_ffmpeg(args, job, total, render_progress, env=fontconfig_env() if ass_file is not None else None, feeder=feeder)
+    return _finish_audio(target, out, normalize, job, on_progress, total)

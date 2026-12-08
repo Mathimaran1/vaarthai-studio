@@ -3,7 +3,7 @@
 // clock, plus decoded <img> elements for photos.
 
 import { activeSources, type CompositorEnv, type Scene } from '../../../shared/compositor.ts';
-import { toRenderCaption } from './premium';
+import { isCanvasCaption, toRenderCaption } from './premium';
 import { useSettings } from '../store/settingsStore';
 import { useEditor } from '../store/editorStore';
 import type { Project } from '../types';
@@ -14,11 +14,11 @@ export function buildScene(p: Project, editingId?: string | null, pickKey?: stri
   return {
     background: p.background || '#000000',
     media: p.media.map((m) => ({ id: m.id, kind: m.kind, width: m.width, height: m.height })),
-    videoTrack: p.videoTrack.map((c) => ({ id: c.id, mediaId: c.mediaId, trackStart: c.trackStart, in: c.in, out: c.out, speed: c.speed, effects: c.effects, transitionIn: c.transitionIn })),
+    videoTrack: p.videoTrack.map((c) => ({ id: c.id, mediaId: c.mediaId, trackStart: c.trackStart, in: c.in, out: c.out, speed: c.speed, effects: c.effects, transitionIn: c.transitionIn, frame: c.frame, frames: c.frames })),
     // While picking a key colour, show that overlay un-keyed so the screen colour can be clicked.
     layers: pickKey ? layers.map((l) => (l.id === pickKey && l.kind === 'media' && l.chroma ? { ...l, chroma: { ...l.chroma, on: false } } : l)) : layers,
     tracks: p.layerTracks ?? [],
-    captions: p.captions.filter((c) => c.style.premium && c.id !== editingId).map((c) => toRenderCaption(c)!),
+    captions: p.captions.filter((c) => isCanvasCaption(c) && c.id !== editingId).map((c) => toRenderCaption(c)!),
     hideVideo: !!p.tracks?.video?.hidden,
     hideCaptions: !!p.tracks?.captions?.hidden,
   };

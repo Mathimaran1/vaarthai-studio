@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseCaptions, parsePlain, parseSrt, parseTimestamped, parseVtt } from './parseCaptions';
+import { cleanBlockTimes, parseCaptions, parsePlain, parseSrt, parseTimestamped, parseVtt } from './parseCaptions';
+import { replaceCaptions } from './projectOps';
+import type { Caption } from '../types';
 
 const SRT = `1
 00:00:01,000 --> 00:00:02,500
@@ -108,5 +110,69 @@ describe('word timing lists', () => {
   });
   it('does not mistake normal text with numbers for word timings', () => {
     expect(parseCaptions('1 2 three\nhello there\nhow are you').format).toBe('plain');
+  });
+});
+
+describe('time blocks ("00:00 - 00:03" then the caption lines)', () => {
+  const BLOCKS = `00:00 - 00:03
+Oru chinna mistake
+8,500 kodi roobai
+valuation-la irundha
+
+00:03 - 00:05
+oru company-a
+mudichiruchu.
+Innaikki adhe thappa dhaan
+
+00:06 - 00:08
+neraya startup owners-um
+pannittu irukkaanga.
+Oru kaalathula
+`;
+  const times = (r: { captions: { start?: number; end?: number }[] }) => r.captions.map((c) => [c.start, c.end]);
+
+  it('one block = one timed caption, its lines kept as manual line breaks, gaps kept', () => {
+    const r = parseCaptions(BLOCKS);
+    expect(r.format).toBe('blocks');
+    expect(r.timed).toBe(true);
+    expect(times(r)).toEqual([[0, 3], [3, 5], [6, 8]]);
+    expect(r.captions.map((c) => c.text.split('\n'))).toEqual([
+      ['Oru chinna mistake', '8,500 kodi roobai', 'valuation-la irundha'],
+      ['oru company-a', 'mudichiruchu.', 'Innaikki adhe thappa dhaan'],
+      ['neraya startup owners-um', 'pannittu irukkaanga.', 'Oru kaalathula'],
+    ]);
+    expect(r.captions.every((c) => c.manualLines)).toBe(true);
+  });
+
+  it('brackets, en/em dashes, "-->", fractions and h:mm:ss; "##" sections; empty blocks skipped', () => {
+    const r = parseCaptions('## Intro\n[00:00 – 00:02.5]\nVanakkam\n\n0:00:02,500—0:00:04\nfriends\n\n00:04 --> 00:05\n\n00:05 - 00:07\nNandri');
+    expect(times(r)).toEqual([[0, 2.5], [2.5, 4], [5, 7]]);
+    expect(r.captions.map((c) => c.text)).toEqual(['Vanakkam', 'friends', 'Nandri']);
+    expect(r.captions[0].section).toBe('Intro');
+    expect(r.captions[1].section).toBeUndefined();
+  });
+
+  it('"Keep my times exactly": 00:03 - 00:05 before 00:06 - 00:08 keeps its end 5.00 through the commit', () => {
+    const caps = cleanBlockTimes(parseCaptions(BLOCKS).captions, 46.38);
+    const committed = replaceCaptions(caps.map((c, i) => ({ id: `c${i}`, text: c.text, start: c.start, end: c.end } as Caption)), 46.38);
+    expect(committed.map((c) => [c.start, c.end])).toEqual([[0, 3], [3, 5], [6, 8]]);
+    const ws = committed[1].words!;
+    expect(ws[ws.length - 1].end).toBe(5);
+  });
+
+  it('end clamped to the video, overlaps cut at the next start, end <= start gets 0.5 s', () => {
+    expect(times({ captions: cleanBlockTimes([{ start: 44, end: 46 }, { start: 46, end: 47 }], 46.38) })).toEqual([[44, 46], [46, 46.38]]);
+    const r = parseCaptions('00:00 - 00:04\na\n\n00:03 - 00:03\nb\n\n00:05 - 00:06\nc');
+    expect(times(r)).toEqual([[0, 3], [3, 3.5], [5, 6]]);
+  });
+
+  it('a wrong header is a clear error; SRT and timestamped lines are not time blocks', () => {
+    const bad = parseCaptions('00:00 - 00:03\nVanakkam\n\n00:03 - \nfriends');
+    expect(bad.format).toBe('blocks');
+    expect(bad.captions).toEqual([]);
+    expect(bad.error).toMatch(/Line 4: "00:03 -" is not a time range/);
+    expect(parseCaptions('00:00 - 00:03\nVanakkam\n\nno header here').error).toMatch(/no time range above it/);
+    expect(parseCaptions(SRT).format).toBe('srt');
+    expect(parseCaptions('0:01 Vanakkam friends\n[00:04] Naan content').format).toBe('timestamped');
   });
 });

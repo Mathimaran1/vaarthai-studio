@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CAPTION_FONTS, FONT_GROUPS, cssFontFamily, fontWeight, useUserFonts } from '../lib/fonts';
+import { CAPTION_FONTS, FONT_GROUPS, cssFontFamily, fontWeight, useSystemFonts, useUserFonts } from '../lib/fonts';
 import { useEditor } from '../store/editorStore';
 import { Icons } from './ui';
 
@@ -52,6 +52,7 @@ export default function FontPicker({ value, onChange }: { value: string; onChang
 
   const userFonts = useUserFonts((s) => s.fonts);
   const upload = useUserFonts((s) => s.upload);
+  const systemFonts = useSystemFonts((s) => s.fonts);
   const remove = useUserFonts((s) => s.remove);
   const toast = useEditor((s) => s.toast);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -59,10 +60,10 @@ export default function FontPicker({ value, onChange }: { value: string; onChang
 
   const groups = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const all = [...userFonts, ...CAPTION_FONTS];
+    const all = [...userFonts, ...CAPTION_FONTS, ...systemFonts];
     return FONT_GROUPS.map((g) => ({ g, fonts: all.filter((f) => f.group === g && (!s || f.family.toLowerCase().includes(s))) }))
       .filter((x) => x.fonts.length);
-  }, [q, userFonts]);
+  }, [q, userFonts, systemFonts]);
 
   async function importFont(file: File) {
     setBusy(true);

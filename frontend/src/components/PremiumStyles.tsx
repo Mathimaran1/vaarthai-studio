@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { drawCaptions, type RenderCaption } from '../../../shared/captionRenderer.ts';
 import type { Preset } from '../../../shared/premiumPresets.ts';
 import { loadPremiumFonts, newPresetId, premiumFontsLoaded } from '../lib/premium';
+import { isStacked, restyleCaptions, unstack, unstackNote } from '../lib/stackStyle';
 import { alphaBBox, drawContain, type Box } from '../lib/thumbFit';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
@@ -94,7 +95,9 @@ export default function PremiumStyles() {
 
   const apply = (p: Preset) => {
     if (!cap) return toast({ kind: 'info', text: 'Select a caption first, or use ⋯ → Apply to all.' });
-    updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, premium: structuredClone(p) } }));
+    const was = isStacked(cap);
+    updateCaption(cap.id, (c) => { const u = unstack(c); return { ...u, style: { ...u.style, premium: structuredClone(p) } }; });
+    if (was) toast({ kind: 'success', text: `“${p.name}” applied${unstackNote(1)}` });
   };
   const openMenu = (id: string, e: React.MouseEvent) => {
     e.preventDefault();
@@ -106,8 +109,9 @@ export default function PremiumStyles() {
 
   const items: [string, () => void][] = preset ? [
     ['Apply to all', () => {
-      update((q) => ({ ...q, captions: q.captions.map((c) => ({ ...c, style: { ...c.style, premium: structuredClone(preset) } })) }));
-      toast({ kind: 'success', text: `“${preset.name}” applied to all captions` });
+      let n = 0;
+      update((q) => { const r = restyleCaptions(q, 'all', (c) => ({ ...c, style: { ...c.style, premium: structuredClone(preset) } })); n = r.unstacked; return r.project; });
+      toast({ kind: 'success', text: `“${preset.name}” applied to all captions${unstackNote(n)}` });
     }],
     defaultPremium === preset.id
       ? ['Stop using as default', () => setDefaultPremium(null)]
@@ -116,7 +120,7 @@ export default function PremiumStyles() {
       if (!cap) return toast({ kind: 'info', text: 'Select a caption first: the copy opens on it in the properties panel.' });
       const copy: Preset = { ...structuredClone(preset), id: newPresetId(), name: `${preset.name} copy` };
       saveUserPremium(copy);
-      updateCaption(cap.id, (c) => ({ ...c, style: { ...c.style, premium: structuredClone(copy) } }));
+      updateCaption(cap.id, (c) => { const u = unstack(c); return { ...u, style: { ...u.style, premium: structuredClone(copy) } }; });
       set({ propsTab: 'text' });
       toast({ kind: 'success', text: `Editing “${copy.name}” in the properties panel` });
     }],

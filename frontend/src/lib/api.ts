@@ -45,6 +45,8 @@ const post = <T>(path: string, body: unknown) => req<T>(path, { method: 'POST', 
 export type SystemCheck = {
   ffmpeg: boolean; premium?: boolean;
   limits: { maxSeconds: number; maxBytes: number };
+  /** Online demo: files on the server are lost when it restarts. */
+  ephemeral?: boolean;
 };
 export const systemCheck = () => req<SystemCheck>('/api/system/check');
 
@@ -105,11 +107,19 @@ export const getMedia = (id: string) => req<MediaItem>(`/api/media/${id}`);
 
 // ---- Export ---------------------------------------------------------------
 
-export type ExportResult = { video: string; srt?: string; txt?: string; width: number; height: number; sizeBytes: number };
+export type Loudness = { I: number; TP: number; LRA: number };
+export type ExportResult = {
+  video: string; srt?: string; txt?: string; width: number; height: number; sizeBytes: number;
+  loudness?: { before: Loudness; after: Loudness };
+};
 export const startExport = (body: {
   project: Project; resolution: '720p' | '1080p' | '4K'; fps: 30 | 60; burnIn: boolean;
   extras: { srt: boolean; txt: boolean }; fileName: string; mode?: 'quality' | 'fast';
+  audio?: { normalize: boolean; cleanup: boolean; strong?: boolean };
 }) => post<{ jobId: string }>('/api/export', body);
+/** Speech_Segments of the main voice (preview music ducking). */
+export const voiceSegments = (project: Project) =>
+  post<{ segments: { start: number; end: number }[] }>('/api/timing/segments', { project });
 
 // ---- Projects backup -------------------------------------------------------
 
@@ -127,9 +137,11 @@ export const listSfx = () => req<SfxItem[]>('/api/sfx');
 export const suggestBroll = (captions: { start: number; text: string }[]) =>
   post<{ markers: { time: number; label: string }[] }>('/api/broll/suggest', { captions });
 export type StockResult = { id: string; kind: 'image' | 'video'; thumb: string; url: string; width?: number; height?: number; duration?: number; author?: string; page?: string };
-export const stockStatus = () => req<{ pexels: boolean; pixabay: boolean }>('/api/settings/stock');
+/** `pexels`/`pixabay` = a key saved in Settings; `env` = …last4 of keys from server secrets (read-only). */
+export type StockStatus = { pexels: boolean; pixabay: boolean; env?: Partial<Record<'pexels' | 'pixabay', string>> };
+export const stockStatus = () => req<StockStatus>('/api/settings/stock');
 export const saveStockKeys = (keys: { pexels?: string; pixabay?: string }) =>
-  req<{ pexels: boolean; pixabay: boolean }>('/api/settings/stock', { method: 'PUT', body: JSON.stringify(keys) });
+  req<StockStatus>('/api/settings/stock', { method: 'PUT', body: JSON.stringify(keys) });
 export const stockSearch = (provider: 'pexels' | 'pixabay', q: string, type: 'photo' | 'video') =>
   req<{ results: StockResult[] }>(`/api/stock/search?${new URLSearchParams({ provider, q, type })}`);
 export const stockImport = (url: string, kind: 'image' | 'video', name: string) =>
@@ -137,4 +149,49 @@ export const stockImport = (url: string, kind: 'image' | 'video', name: string) 
 
 // ---- Overlay tools -------------------------------------------------------------
 export const removeBackground = (mediaId: string) => post<{ jobId: string }>(`/api/media/${mediaId}/remove-bg`, {});
+/** Person cut-out (transparent video) of source seconds [start, end) of a video, full resolution and frame rate. */
+/** Where the person is in a clip / photo (0..1 of the frame); null when nobody is found. */
+export type Subject = { x: number; y: number; top: number; bottom: number; x0: number; x1: number };
+export const findSubject = (mediaId: string) => req<{ subject: Subject | null }>(`/api/media/${mediaId}/subject`).then((r) => r.subject);
+export const cutoutPerson = (mediaId: string, start: number, end: number, detailed = true) => post<{ jobId: string }>(`/api/media/${mediaId}/cutout`, { start, end, detailed });
 export const reverseMedia = (mediaId: string) => post<{ jobId: string }>(`/api/media/${mediaId}/reverse`, {});
+
+// ---- Caption timing from the audio ----------------------------------------------
+
+export type TimingEstimate = { times: { start: number; end: number }[]; segments: { start: number; end: number }[]; noiseDb: number; duration: number };
+export const estimateTiming = (project: Project, texts: string[]) => post<TimingEstimate>('/api/timing/estimate', { project, texts });
+/** Time blocks matched to the audio: block times are rough anchors moved to the real pauses (sorted by start). */
+// ---- Time with Google (optional; the key stays in the backend) -------------
+/** One saved key as the backend shows it: label + last 4 characters only (`until` = epoch seconds when limited). */
+/** `readonly` = from the GOOGLE_API_KEYS server secret: can't be removed or moved here. */
+export type GoogleKeyInfo = { id: string; label: string; hint: string; status: 'ready' | 'limited' | 'invalid'; until?: number | null; readonly?: boolean };
+export type GoogleStatus = { hasKey: boolean; model: string; keys?: GoogleKeyInfo[] };
+export const googleStatus = () => req<GoogleStatus>('/api/settings/google');
+export const saveGoogleKey = (key: string) => req<GoogleStatus>('/api/settings/google', { method: 'PUT', body: JSON.stringify({ key }) });
+export const addGoogleKey = (key: string, label?: string) => post<GoogleStatus>('/api/settings/google/keys', { key, label });
+export const removeGoogleKey = (id: string) => req<GoogleStatus>(`/api/settings/google/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const orderGoogleKeys = (ids: string[]) => req<GoogleStatus>('/api/settings/google/keys/order', { method: 'PUT', body: JSON.stringify({ ids }) });
+export type GoogleTiming = {
+  captions: { id: string; start: number; end: number; words: { text: string; start: number; end: number }[] }[];
+  matchRate: number; warnings: string[]; model: string; keysUsed?: string[];
+};
+/** Starts the job and waits for it. Throws ApiError (no_key | rate_limited | google_error | …) on failure. */
+export async function timeWithGoogle(project: Project, captions: { id: string; text: string }[], signal?: AbortSignal): Promise<GoogleTiming> {
+  const { jobId } = await post<{ jobId: string }>('/api/timing/google', { project, captions });
+  let j: Job<GoogleTiming>;
+  try {
+    j = await pollJob<GoogleTiming>(jobId, () => undefined, signal, 1000);
+  } catch (e) {
+    if (signal?.aborted) void cancelJob(jobId);
+    throw e;
+  }
+  if (signal?.aborted) throw new ApiError('aborted', 'Cancelled');
+  if (j.status !== 'done' || !j.result) {
+    throw new ApiError(j.error?.code ?? 'google_error', j.error?.message ?? (j.status === 'cancelled' ? 'Cancelled' : 'Google timing failed.'));
+  }
+  return j.result;
+}
+
+export type TimingAlign = { times: { start: number; end: number; words: { text: string; start: number; end: number }[] }[]; noiseDb: number; duration: number };
+export const alignTiming = (project: Project, blocks: { text: string; start: number; end: number }[]) =>
+  post<TimingAlign>('/api/timing/align', { project, blocks });

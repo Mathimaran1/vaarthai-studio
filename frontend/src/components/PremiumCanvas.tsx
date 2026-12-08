@@ -6,7 +6,7 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { drawCaptions, type RenderCaption } from '../../../shared/captionRenderer.ts';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
-import { loadPremiumFonts, premiumFontsLoaded, toRenderCaption, videoBackdrop } from '../lib/premium';
+import { isCanvasCaption, loadPremiumFonts, premiumFontsLoaded, toRenderCaption, videoBackdrop } from '../lib/premium';
 
 export default function PremiumCanvas({ frameW, frameH, videoRef, imageUrl }: {
   frameW: number; frameH: number; videoRef: RefObject<HTMLVideoElement | null>; imageUrl?: string;
@@ -47,18 +47,18 @@ export default function PremiumCanvas({ frameW, frameH, videoRef, imageUrl }: {
       const editing = ed.editingId;
       const caps: RenderCaption[] = [];
       for (const c of p.captions) {
-        if (c.id === editing || !c.style.premium || t < c.start || t >= c.end) continue;
+        if (c.id === editing || !isCanvasCaption(c) || t < c.start || t >= c.end) continue;
         const rc = toRenderCaption(c);
         if (rc) caps.push(rc);
       }
       // Skip redraws when nothing that affects the picture changed (paused, same frame).
-      const key = ed.playing || caps.some((c) => c.preset.box?.frost) ? `${Math.random()}` : `${t}|${frameW}|${frameH}|${JSON.stringify(caps)}`;
+      const key = ed.playing || caps.some((c) => c.preset.box?.frost) ? `${Math.random()}` : `${t}|${ed.playing}|${frameW}|${frameH}|${JSON.stringify(caps)}`;
       if (key === last) return;
       last = key;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, frameW, frameH);
       if (!caps.length || p.tracks?.captions?.hidden) return;
-      drawCaptions(ctx, caps, t, frameW, frameH, { backdrop: videoBackdrop(imgRef.current ?? videoRef.current, frameW, frameH) });
+      drawCaptions(ctx, caps, t, frameW, frameH, { allLines: !ed.playing, backdrop: videoBackdrop(imgRef.current ?? videoRef.current, frameW, frameH) });
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

@@ -1,7 +1,9 @@
 // Pure project operations (no React / store). All return new objects so they
 // work with zustand + zundo history. Unit-tested in projectOps.test.ts.
 
-import type { AudioClip, Caption, CaptionStyle, Clip, MediaItem, Project, Ratio, Word } from '../types';
+import type { AudioClip, Caption, CaptionStyle, Clip, ClipFrame, MediaItem, Project, Ratio, Word } from '../types';
+import { normFrame } from '../../../shared/compositor.ts';
+import { remapFrames } from './frameRanges';
 import { defaultY } from './presets';
 
 export const uid = (prefix = 'x') => prefix + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3);
@@ -68,11 +70,12 @@ export function videoDuration(p: Pick<Project, 'videoTrack'>): number {
   return p.videoTrack.reduce((a, c) => a + clipDur(c), 0);
 }
 
-/** Total timeline length: video track, or captions/music if longer. */
+/** Total timeline length: video track, or captions/layers if longer. Music never extends a project that has a
+ *  video (the export cuts it at the video end); without a video, music sets the length. */
 export function timelineDuration(p: Project): number {
   const v = videoDuration(p);
   const caps = p.captions.reduce((a, c) => Math.max(a, c.end), 0);
-  const mus = p.musicTrack.reduce((a, c) => Math.max(a, c.trackStart + clipDur(c)), 0);
+  const mus = v > 0 ? 0 : p.musicTrack.reduce((a, c) => Math.max(a, c.trackStart + clipDur(c)), 0);
   const lay = (p.layers ?? []).reduce((a, l) => Math.max(a, l.end), 0);
   return Math.max(v, caps, mus, lay, 1);
 }
@@ -123,8 +126,63 @@ export function followClips(before: Clip[], after: Clip[], captions: Caption[]):
 
 /** Apply a change to the video track and keep captions in sync. */
 export function withVideoTrack(p: Project, next: Clip[]): Project {
-  const packed = repack(next);
+  const before = new Map(p.videoTrack.map((c) => [c.id, c]));
+  const packed = repack(next).map((c) => { const o = before.get(c.id); return o ? remapFrames(o, c) : c; });
   return { ...p, videoTrack: packed, captions: followClips(p.videoTrack, packed, p.captions) };
+}
+
+// ---- Speed ramps ---------------------------------------------------------------------------------------------------
+// A ramp cuts one clip into short pieces whose speeds follow a curve, so it reuses per-clip speed (preview and export
+// already handle that, captions follow). u runs 0 → 1 over the source span of the clip.
+const bump = (u: number) => Math.sin(Math.PI * u) ** 2;
+export type RampId = 'slowmo' | 'hype' | 'speedup' | 'slowdown';
+export const RAMPS: { id: RampId; label: string; hint: string; at: (u: number) => number }[] = [
+  { id: 'slowmo', label: 'Slow-mo dip', hint: 'Normal, eases into slow motion in the middle, back to normal', at: (u) => 1 - 0.7 * bump(u) },
+  { id: 'hype', label: 'Fast – slow – fast', hint: 'Quick at both ends with a slow beat in the middle', at: (u) => 2 - 1.7 * bump(u) },
+  { id: 'speedup', label: 'Speed up', hint: 'Starts a little slow and accelerates to 3×', at: (u) => 0.8 + 2.2 * u },
+  { id: 'slowdown', label: 'Slow down', hint: 'Starts fast and settles into slow motion', at: (u) => 3 - 2.6 * u },
+];
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Cut a clip into pieces that follow a speed curve. A clip that already has a ramp is straightened first. */
+export function rampClip(p: Project, clipId: string, id: RampId): Project {
+  const base = straightenClip(p, clipId);
+  const i = base.videoTrack.findIndex((c) => c.id === clipId);
+  const def = RAMPS.find((r) => r.id === id);
+  if (i < 0 || !def) return p;
+  const c = base.videoTrack[i];
+  const span = c.out - c.in;
+  if (span < 0.6) return p; // too short to ramp
+  const n = Math.max(3, Math.min(16, Math.floor(span / 0.12))); // short pieces: the speed changes in small steps, so it looks smooth
+  const rid = uid('r');
+  const pieces: Clip[] = Array.from({ length: n }, (_, k) => ({
+    ...c,
+    id: k === 0 ? c.id : uid('v'),
+    in: round(c.in + (span * k) / n),
+    out: k === n - 1 ? c.out : round(c.in + (span * (k + 1)) / n),
+    speed: Math.max(0.25, Math.min(4, round2(def.at((k + 0.5) / n)))),
+    ramp: rid,
+    transitionIn: k === 0 ? c.transitionIn : undefined,
+  }));
+  const next = [...base.videoTrack];
+  next.splice(i, 1, ...pieces);
+  return withVideoTrack(base, next);
+}
+
+/** Merge the pieces of a speed ramp back into one clip at normal speed. */
+export function straightenClip(p: Project, clipId: string): Project {
+  const c = p.videoTrack.find((x) => x.id === clipId);
+  if (!c?.ramp) return p;
+  const group = p.videoTrack.filter((x) => x.ramp === c.ramp);
+  const first = group[0], last = group[group.length - 1];
+  const merged: Clip = { ...first, out: last.out, speed: 1, ramp: undefined };
+  const next: Clip[] = [];
+  for (const x of p.videoTrack) {
+    if (x.ramp !== c.ramp) next.push(x);
+    else if (x.id === first.id) next.push(merged);
+  }
+  return withVideoTrack(p, next);
 }
 
 export function splitClip(p: Project, clipId: string, t: number): Project {
@@ -137,7 +195,21 @@ export function splitClip(p: Project, clipId: string, t: number): Project {
   const b = { ...c, id: uid('v'), in: round(at) };
   const next = [...p.videoTrack];
   next.splice(i, 1, a, b);
-  return { ...p, videoTrack: repack(next) };
+  // Framed ranges stay with the part they fall in.
+  return { ...p, videoTrack: repack(next).map((x) => (x.id === a.id || x.id === b.id ? remapFrames(c, x) : x)) };
+}
+
+/** Merge a frame patch into the given main clips (null = reset to the plain fit). */
+export function setClipFrame(p: Project, clipIds: string[], patch: Partial<ClipFrame> | null): Project {
+  const ids = new Set(clipIds);
+  return {
+    ...p,
+    videoTrack: p.videoTrack.map((c) => {
+      if (!ids.has(c.id)) return c;
+      if (!patch) { const { frame: _f, ...rest } = c; return rest; }
+      return { ...c, frame: normFrame({ ...c.frame, ...patch }) };
+    }),
+  };
 }
 
 export function trimClip(p: Project, clipId: string, edge: 'in' | 'out', value: number, mediaDuration: number, isImage = false): Project {
@@ -183,9 +255,52 @@ export function insertMediaAt(p: Project, media: MediaItem, t: number): Project 
   return p.videoTrack.length === 0 && media.width && media.height ? { ...q, ratio: ratioFor(media.width, media.height) } : q;
 }
 
+/** Fade-out added when music is trimmed to the video end. */
+export const FIT_FADE_OUT = 2;
+
+/** Music clip trimmed so it ends at the video end, with a 2 s fade out (unchanged when it already ends inside). */
+export function fitMusicClip(c: AudioClip, videoEnd: number): AudioClip {
+  const end = c.trackStart + clipDur(c);
+  if (videoEnd <= 0 || end <= videoEnd + 0.001 || c.trackStart >= videoEnd - 0.1) return c;
+  const out = round(c.in + (videoEnd - c.trackStart));
+  const len = out - c.in;
+  return { ...c, out, fadeOut: round(Math.min(FIT_FADE_OUT, len)), ...(c.fadeIn ? { fadeIn: round(Math.min(c.fadeIn, len)) } : {}) };
+}
+
+export function fitMusicToVideo(p: Project, clipId: string): Project {
+  const v = videoDuration(p);
+  return { ...p, musicTrack: p.musicTrack.map((c) => (c.id === clipId ? fitMusicClip(c, v) : c)) };
+}
+
+/** Music longer than the video is trimmed to end with it (2 s fade out). */
 export function addMusicAt(p: Project, media: MediaItem, t: number, volume = 0.3): Project {
-  const clip: AudioClip = { id: uid('m'), mediaId: media.id, trackStart: round(Math.max(0, t)), in: 0, out: media.duration, volume };
-  return { ...p, musicTrack: [...p.musicTrack, clip] };
+  const clip: AudioClip = { id: uid('m'), mediaId: media.id, trackStart: round(Math.max(0, t)), in: 0, out: media.duration, volume, duck: true };
+  return { ...p, musicTrack: [...p.musicTrack, fitMusicClip(clip, videoDuration(p))] };
+}
+
+/** Split a music clip at timeline time t: the first part keeps the fade in, the second the fade out. */
+export function splitMusic(p: Project, clipId: string, t: number): { project: Project; id: string } | null {
+  const c = p.musicTrack.find((x) => x.id === clipId);
+  if (!c) return null;
+  const local = t - c.trackStart;
+  if (local <= 0.05 || local >= clipDur(c) - 0.05) return null;
+  const at = round(c.in + local);
+  const { fadeOut: _o, ...firstBase } = c;
+  const { fadeIn: _i, ...secondBase } = c;
+  const a: AudioClip = { ...firstBase, out: at, ...(c.fadeIn ? { fadeIn: round(Math.min(c.fadeIn, at - c.in)) } : {}) };
+  const b: AudioClip = { ...secondBase, id: uid('m'), in: at, trackStart: round(t), ...(c.fadeOut ? { fadeOut: round(Math.min(c.fadeOut, c.out - at)) } : {}) };
+  return { project: { ...p, musicTrack: p.musicTrack.flatMap((x) => (x.id === c.id ? [a, b] : [x])) }, id: b.id };
+}
+
+/** Linear fade gain (0–1) of a music clip at timeline time t. */
+export function musicFadeGain(c: Pick<AudioClip, 'trackStart' | 'in' | 'out' | 'speed' | 'fadeIn' | 'fadeOut'>, t: number): number {
+  const local = t - c.trackStart;
+  const len = clipDur(c as Clip);
+  if (local < 0 || local > len) return 0;
+  let g = 1;
+  if (c.fadeIn && c.fadeIn > 0) g = Math.min(g, local / c.fadeIn);
+  if (c.fadeOut && c.fadeOut > 0) g = Math.min(g, (len - local) / c.fadeOut);
+  return Math.max(0, Math.min(1, g));
 }
 
 // ---------------------------------------------------------------------------
@@ -250,10 +365,19 @@ export function fixCaptionWords(c: Caption): Caption {
   const toks = tokensOf(c.text);
   const tol = 0.05;
   if (ws?.length && ws.length === toks.length && ws[0].start >= c.start - tol && ws[ws.length - 1].end <= c.end + tol
-    && ws.every((w, i) => w.end >= w.start && w.text === toks[i])) return c;
+    && ws.every((w, i) => w.end >= w.start && w.text === toks[i]) && !squashedWords(ws, c.start, c.end)) return c;
   if (!toks.length) return ws === undefined ? c : { ...c, words: undefined };
   // Same words, only the times are off: keep the text, respace. Otherwise rebuild from the text.
   return withWords(c);
+}
+
+/**
+ * Word timings that hide words: a zero-length word at the caption end, or words squeezed under 0.05 s while the
+ * caption has room for them. Such words are re-spread by length (distributeWords).
+ */
+export function squashedWords(ws: { start: number; end: number }[], start: number, end: number): boolean {
+  if (ws.some((w) => w.end - w.start <= 0.001 && w.start >= end - 0.01)) return true;
+  return end - start >= ws.length * 0.05 && ws.some((w) => w.end - w.start < 0.05 - 0.002); // 2 ms slack for rounding
 }
 
 /** Caption with fresh word timings spread over its duration. */
@@ -436,6 +560,25 @@ export function placeNewCaption(caps: Caption[], t: number, want = 2, limit = In
   return null;
 }
 
+/**
+ * Time range for "Add caption at playhead". In a gap: the gap (placeNewCaption). Inside a caption: split its time,
+ * it keeps start→t and the new caption gets t→its end (each >= MIN_CAPTION; t is snapped away from the edges).
+ * A caption shorter than 2 × MIN_CAPTION can't be split: the new caption goes right after it, in the next gap.
+ */
+export function captionSlot(caps: Caption[], t: number, limit = Infinity, want = 2): { start: number; end: number; trim?: { id: string; end: number } } | null {
+  const sorted = sortCaptions(caps);
+  const inside = sorted.find((c) => c.start <= t && t < c.end);
+  if (!inside) return placeNewCaption(caps, t, want, limit);
+  if (inside.end - inside.start >= 2 * MIN_CAPTION - 1e-6) {
+    const s = round(Math.min(inside.end - MIN_CAPTION, Math.max(inside.start + MIN_CAPTION, t)));
+    return { start: s, end: round(inside.end), trim: { id: inside.id, end: s } };
+  }
+  const next = sorted.find((c) => c.start >= inside.end - 0.001 && c.id !== inside.id);
+  const start = round(inside.end + CAPTION_GAP);
+  const room = Math.min(next ? next.start - CAPTION_GAP : limit, limit) - start;
+  return room >= MIN_CAPTION ? { start, end: round(start + Math.min(want, room)) } : null;
+}
+
 /** Like placeNewCaption, but never fails: if there's no room at t, use the first gap
  *  after t, or the end of the last caption. */
 export function placeNewCaptionAnywhere(caps: Caption[], t: number, want = 2): { start: number; end: number; trim?: { id: string; end: number } } {
@@ -468,15 +611,23 @@ export function neighbourBounds(caps: Caption[], id: string): { min: number; max
   return { min, max };
 }
 
+/** End of the caption before and start of the one after (a resize snapped onto them may touch them exactly). */
+export function neighbourEdges(caps: Caption[], id: string): { prevEnd?: number; nextStart?: number } {
+  const sorted = sortCaptions(caps);
+  const i = sorted.findIndex((c) => c.id === id);
+  return { prevEnd: sorted[i - 1]?.end, nextStart: i >= 0 ? sorted[i + 1]?.start : undefined };
+}
+
 /** Export reference width for font sizes: 1920 for 16:9, else 1080. */
 export const refWidth = (ratio: Ratio) => (ratio === '16:9' ? 1920 : 1080);
 /** Default caption size by ratio (export px). */
 export const defaultSize = (ratio: Ratio) => (ratio === '16:9' ? 56 : 64);
 
 /** New captions after Paste / Upload: they replace the old ones, clamped to the video, on one non-overlapping lane,
- *  each with word timings. Use inside ONE `update` so the replace is one undo step. */
+ *  each with word timings (given ones kept when they match the text and sit inside the caption, e.g. matched to the
+ *  audio; otherwise spread). Use inside ONE `update` so the replace is one undo step. */
 export function replaceCaptions(incoming: Caption[], duration: number): Caption[] {
-  return fixOverlaps(incoming.map((c) => clampCaption(c, duration))).map((c) => clampCaption(c, duration)).map(withWords);
+  return fixOverlaps(incoming.map((c) => clampCaption(c, duration))).map((c) => clampCaption(c, duration)).map(fixCaptionWords);
 }
 
 /** "Spread evenly": every line gets the same share of [start, end]. */

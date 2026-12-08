@@ -53,6 +53,14 @@ class Caption(BaseModel):
     words: Optional[list[Word]] = None
     script: Literal["tanglish", "tamil"] = "tanglish"
     style: CaptionStyle = Field(default_factory=CaptionStyle)
+    # Stacked captions (shared/stack.ts CaptionLine format): each line drawn with its own font and position
+    # by the canvas renderer when `stacked` is true.
+    lines: Optional[list[dict]] = None
+    stacked: bool = False
+    manualLines: bool = False
+    lineTiming: Literal["together", "onebyone"] = "together"
+    lineIn: Optional[dict] = None
+    numberPop: Optional[dict] = None
 
 
 class Clip(BaseModel):
@@ -66,6 +74,11 @@ class Clip(BaseModel):
     speed: float = 1.0
     effects: Optional[list[dict]] = None
     transitionIn: Optional[dict] = None
+    ramp: Optional[str] = None  # id shared by the pieces of a speed ramp (editor only)
+    # Framing of the picture: {scale 1–3, panX/panY -1..1, x/y -0.5..0.5 offset}.
+    frame: Optional[dict] = None
+    # Time-ranged framing: [{start, end (timeline s), frame, ease?, layerId?}], drawn instead of `frame` inside the range.
+    frames: Optional[list[dict]] = None
 
     model_config = {"populate_by_name": True}
 
@@ -77,6 +90,11 @@ class Clip(BaseModel):
 
 class AudioClip(Clip):
     volume: float = 1.0
+    # Duck under voice: the music drops 12 dB while the main voice speaks (export + approximate preview).
+    duck: bool = False
+    # Linear fade in / out at the clip's start / end (seconds, 0–10).
+    fadeIn: float = Field(default=0.0, ge=0, le=10)
+    fadeOut: float = Field(default=0.0, ge=0, le=10)
 
 
 class MediaItem(BaseModel):
@@ -117,6 +135,8 @@ class Project(BaseModel):
     layers: list[dict] = []
     layerTracks: list[dict] = []
     markers: list[dict] = []
+    faceZone: Optional[dict] = None
+    captionTiming: Optional[dict] = None
 
 
 # ---- Request bodies -------------------------------------------------------
@@ -124,6 +144,12 @@ class Project(BaseModel):
 class ExportExtras(BaseModel):
     srt: bool = False
     txt: bool = False
+
+
+class ExportAudio(BaseModel):
+    normalize: bool = True   # two-pass loudnorm to -14 LUFS / -1 dBTP / LRA 11
+    cleanup: bool = False    # voice cleanup: 80 Hz high-pass + afftdn
+    strong: bool = False     # with cleanup: stronger noise removal (100 Hz–12 kHz band, afftdn nr 22, light compressor)
 
 
 class ExportRequest(BaseModel):
@@ -135,3 +161,4 @@ class ExportRequest(BaseModel):
     fileName: str = "vaarthai-export"
     # quality: premium styles via the canvas renderer; fast: everything via libass (simple styles)
     mode: Literal["quality", "fast"] = "quality"
+    audio: ExportAudio = Field(default_factory=ExportAudio)

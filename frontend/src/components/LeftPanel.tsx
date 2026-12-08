@@ -1,116 +1,94 @@
-// Left tool panel (CapCut-style): one scrollable row of icon tabs across the top,
-// a pill segmented control for Media / Captions views, content below.
+// Left tool panel: 7 tabs (icon + label) across the top, each with its own pill row of views.
+// Media holds Import / Videos / Photos / B-roll / Music (+ music on the timeline) / Sounds;
+// Effects holds Effects / Animate / Behind person. Every older panel id still opens its view.
 
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 import { Link } from 'react-router-dom';
-import { useEditor, type LeftPanel as Tab, type MediaView } from '../store/editorStore';
+import { useEditor, type LeftPanel as Panel, type MediaView } from '../store/editorStore';
 import { allPresets, defaultCaptionStyle, useSettings } from '../store/settingsStore';
 import { addCaptionAtPlayhead } from '../lib/editorActions';
 import { useProjectStore } from '../store/projectStore';
 import { DEPRECATED_PRESETS, applyPreset } from '../lib/presets';
+import BehindPersonPanel from './BehindPersonPanel';
+import BackgroundPanel from './BackgroundPanel';
 import CaptionsPanel, { CAPTION_VIEWS } from './CaptionsPanel';
 import { captionTextStyle } from './CaptionOverlay';
 import MediaPanel from './MediaPanel';
 import { AnimatePanel, AudioPanel, StylesPanel } from './StylePanels';
+import LooksPanel from './LooksPanel';
 import { BrollPanel, EffectsPanel, LayoutsPanel, SoundsPanel, TemplatesSection } from './StoryPanels';
-import { FitBox, Icons } from './ui';
+import { FitBox, Help, Icons } from './ui';
 
 type IconC = (p: { size?: number; strokeWidth?: number }) => ReactElement;
-const TABS: { id: Tab; label: string; Icon: IconC }[] = [
+type Group = 'media' | 'captions' | 'text' | 'styles' | 'layouts' | 'effects' | 'settings';
+const TABS: { id: Group; label: string; Icon: IconC }[] = [
   { id: 'media', label: 'Media', Icon: Icons.Media },
-  { id: 'audio', label: 'Audio', Icon: Icons.Audio },
-  { id: 'text', label: 'Text', Icon: Icons.Text },
   { id: 'captions', label: 'Captions', Icon: Icons.Captions },
+  { id: 'text', label: 'Text', Icon: Icons.Text },
   { id: 'styles', label: 'Styles', Icon: Icons.Styles },
   { id: 'layouts', label: 'Layouts', Icon: Icons.Layout },
   { id: 'effects', label: 'Effects', Icon: Icons.Sparkle },
-  { id: 'sounds', label: 'Sounds', Icon: Icons.Volume },
-  { id: 'animate', label: 'Animate', Icon: Icons.Animate },
   { id: 'settings', label: 'Settings', Icon: Icons.Settings },
 ];
 
-/** Short pill labels (full name is the tooltip / accessible name). */
-const SHORT: Record<string, string> = { list: 'List' };
+/** Which rail tab a panel id belongs to. */
+export const GROUP_OF: Record<Panel, Group> = {
+  media: 'media', audio: 'media', sounds: 'media', captions: 'captions', text: 'text', styles: 'styles',
+  layouts: 'layouts', filters: 'effects', transitions: 'effects', effects: 'effects', animate: 'effects', behind: 'effects', background: 'effects', looks: 'effects', settings: 'settings',
+};
 
-const MEDIA_VIEWS: [MediaView, string][] = [['import', 'Import'], ['videos', 'Videos'], ['photos', 'Photos'], ['music', 'Music'], ['broll', 'B-roll']];
+/** Pill views: [id, label, what a click sets]. */
+type View = [string, string, Partial<{ panel: Panel; mediaView: MediaView; captionsTab: string }>];
+const MEDIA_VIEWS: View[] = [
+  ['import', 'Import', { panel: 'media', mediaView: 'import' }], ['videos', 'Videos', { panel: 'media', mediaView: 'videos' }],
+  ['photos', 'Photos', { panel: 'media', mediaView: 'photos' }], ['broll', 'B-roll', { panel: 'media', mediaView: 'broll' }],
+  ['music', 'Music', { panel: 'media', mediaView: 'music' }], ['sounds', 'Sounds', { panel: 'sounds' }],
+];
+const EFFECT_VIEWS: View[] = [['filters', 'Filters', { panel: 'filters' }], ['transitions', 'Transitions', { panel: 'transitions' }], ['effects', 'Effects', { panel: 'effects' }], ['animate', 'Animate', { panel: 'animate' }], ['behind', 'Behind person', { panel: 'behind' }], ['background', 'Backdrop', { panel: 'background' }], ['looks', 'Looks', { panel: 'looks' }]];
+
+/** Short pill labels (full name is the tooltip / accessible name). */
+const SHORT: Record<string, string> = { list: 'List', behind: 'Behind' };
 
 export default function LeftPanel() {
   const panel = useEditor((s) => s.panel);
   const captionsTab = useEditor((s) => s.captionsTab);
   const mediaView = useEditor((s) => s.mediaView);
   const set = useEditor((s) => s.set);
-  const navRef = useRef<HTMLElement>(null);
+  const group = GROUP_OF[panel];
 
-  // Keep the active tab in view inside the scrollable tab row.
-  useLayoutEffect(() => {
-    const btn = navRef.current?.querySelector<HTMLElement>(`[data-tab="${panel}"]`);
-    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [panel]);
-
-  // Mouse wheel scrolls the tab row sideways.
-  useLayoutEffect(() => {
-    const el = navRef.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      e.preventDefault();
-      el.scrollLeft += e.deltaY;
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, []);
-
-  // Edge fades + arrow buttons show when more tabs are hidden to either side.
-  const [edges, setEdges] = useState({ l: false, r: false });
-  useLayoutEffect(() => {
-    const el = navRef.current;
-    if (!el) return;
-    const upd = () => setEdges({ l: el.scrollLeft > 2, r: el.scrollLeft + el.clientWidth < el.scrollWidth - 2 });
-    upd();
-    el.addEventListener('scroll', upd, { passive: true });
-    const ro = new ResizeObserver(upd);
-    ro.observe(el);
-    return () => { el.removeEventListener('scroll', upd); ro.disconnect(); };
-  }, []);
-  const scrollTabs = (dir: 1 | -1) => navRef.current?.scrollBy({ left: dir * 192, behavior: 'smooth' });
-
-  const sub: { items: [string, string][]; value: string; pick: (v: string) => void } | null =
-    panel === 'captions' ? { items: CAPTION_VIEWS, value: captionsTab, pick: (v) => set({ captionsTab: v as typeof captionsTab }) }
-      : panel === 'media' ? { items: MEDIA_VIEWS, value: mediaView, pick: (v) => set({ mediaView: v as MediaView }) }
-        : null;
+  const sub: { items: View[]; value: string } | null =
+    group === 'captions' ? { items: CAPTION_VIEWS.map(([id, label]) => [id, label, { panel: 'captions', captionsTab: id }] as View), value: captionsTab }
+      : group === 'media' ? { items: MEDIA_VIEWS, value: panel === 'sounds' ? 'sounds' : panel === 'audio' ? 'music' : mediaView }
+        : group === 'effects' ? { items: EFFECT_VIEWS, value: panel }
+          : null;
+  const open = (g: Group) => {
+    if (g === group) return;
+    set({ panel: g === 'effects' ? 'filters' : g });
+  };
 
   return (
     <div className="h-full flex flex-col bg-panel min-w-0">
-      <div className="relative shrink-0 border-b border-line">
-      {edges.l && (
-        <button type="button" aria-label="Scroll tabs left" title="More tabs" onClick={() => scrollTabs(-1)}
-          className="absolute left-0 top-0 bottom-0 z-10 w-14 pl-3 flex items-center justify-start text-muted hover:text-ink bg-gradient-to-r from-panel via-panel to-transparent rounded-none">‹</button>
-      )}
-      {edges.r && (
-        <button type="button" aria-label="Scroll tabs right" title="More tabs" onClick={() => scrollTabs(1)}
-          className="absolute right-0 top-0 bottom-0 z-10 w-14 pr-3 flex items-center justify-end text-muted hover:text-ink bg-gradient-to-l from-panel via-panel to-transparent rounded-none">›</button>
-      )}
-      <nav ref={navRef} aria-label="Tools" className="no-scrollbar flex h-14 overflow-x-auto overflow-y-hidden">
+      <nav aria-label="Tools" className="shrink-0 flex h-14 border-b border-line">
         {TABS.map(({ id, label, Icon }) => {
-          const on = panel === id;
+          const on = group === id;
           return (
             <button key={id} data-tab={id} type="button" aria-pressed={on} title={label}
-              onClick={() => set({ panel: id })}
-              className={`relative shrink-0 w-16 h-full flex flex-col items-center justify-center gap-1 text-[11px] leading-none rounded-none ${on ? 'text-mint' : 'text-muted hover:text-ink'}`}>
+              onClick={() => open(id)}
+              className={`relative flex-1 min-w-0 h-full flex flex-col items-center justify-center gap-1 text-[11px] leading-none rounded-none ${on ? 'text-mint' : 'text-muted hover:text-ink'}`}>
               <Icon size={18} strokeWidth={1.8} />
-              <span>{label}</span>
-              {on && <span aria-hidden="true" className="absolute left-3 right-3 bottom-0 h-0.5 rounded bg-mint" />}
+              <span className="max-w-full truncate px-0.5">{label}</span>
+              {on && <span aria-hidden="true" className="absolute left-2 right-2 bottom-0 h-0.5 rounded bg-mint" />}
             </button>
           );
         })}
       </nav>
-      </div>
       {sub && (
-        <div role="tablist" aria-label={`${panel} views`} className="shrink-0 px-3 pt-3">
-          <div className="flex p-1 gap-1 rounded-lg bg-[#111114] border border-line">
-            {sub.items.map(([id, label]) => (
-              <button key={id} role="tab" type="button" aria-selected={sub.value === id} aria-label={label} title={label} onClick={() => sub.pick(id)}
-                className={`flex-1 min-w-0 h-7 px-2 rounded-md text-xs truncate ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink'}`}>{SHORT[id] ?? label}</button>
+        <div role="tablist" aria-label={`${group} views`} className="shrink-0 px-3 pt-3">
+          {/* Effects has many views: they wrap onto a second row. */}
+          <div className={`flex ${group === 'effects' ? 'flex-wrap' : ''} p-1 gap-1 rounded-lg bg-[#111114] border border-line`}>
+            {sub.items.map(([id, label, patch]) => (
+              <button key={id} role="tab" type="button" aria-selected={sub.value === id} aria-label={label} title={label} onClick={() => set(patch as never)}
+                className={`${group === 'effects' ? 'shrink-0 px-2.5' : 'flex-1 min-w-0 px-1'} h-7 rounded-md text-xs truncate ${sub.value === id ? 'bg-hover text-mint font-semibold' : 'text-muted hover:text-ink'}`}>{SHORT[id] ?? label}</button>
             ))}
           </div>
         </div>
@@ -118,13 +96,16 @@ export default function LeftPanel() {
       <div className="flex flex-1 min-h-0">
         {/* Keyed by view so every view opens scrolled to the top. */}
         <div key={`${panel}:${sub?.value ?? ''}`} className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden" role="tabpanel">
-          {panel === 'media' && (mediaView === 'broll' ? <BrollPanel /> : <MediaPanel />)}
-          {panel === 'audio' && <AudioPanel />}
+          {panel === 'media' && (mediaView === 'broll' ? <BrollPanel /> : mediaView === 'music' ? <><AudioPanel /><MediaPanel /></> : <MediaPanel />)}
+          {panel === 'audio' && <><AudioPanel /><MediaPanel /></>}
           {panel === 'text' && <TextPanel />}
           {panel === 'captions' && <CaptionsPanel />}
           {panel === 'styles' && <StylesPanel />}
+          {panel === 'behind' && <BehindPersonPanel />}
+          {panel === 'background' && <BackgroundPanel />}
+          {panel === 'looks' && <LooksPanel />}
           {panel === 'layouts' && <LayoutsPanel />}
-          {panel === 'effects' && <EffectsPanel />}
+          {(panel === 'filters' || panel === 'transitions' || panel === 'effects') && <EffectsPanel view={panel} />}
           {panel === 'sounds' && <SoundsPanel />}
           {panel === 'animate' && <AnimatePanel />}
           {panel === 'settings' && <QuickSettings />}
@@ -156,8 +137,10 @@ function TextPanel() {
 
   return (
     <div className="p-3 flex flex-col gap-4">
-      <p className="m-0 text-faint text-xs truncate" title="Click to add at the playhead, or drag onto the timeline">Click to add at the playhead, or drag onto the timeline</p>
-      <button type="button" className="btn-primary h-8 text-xs" onClick={() => addCaptionAtPlayhead()}><Icons.Plus size={13} strokeWidth={2.6} />Add new text</button>
+      <div className="flex items-center gap-2">
+        <button type="button" className="btn-primary h-8 text-xs flex-1" onClick={() => addCaptionAtPlayhead()}><Icons.Plus size={13} strokeWidth={2.6} />Add new text</button>
+        <Help text="Click a tile to add it at the playhead, or drag it onto the timeline" />
+      </div>
       <TemplatesSection />
       <section className="flex flex-col gap-2">
         <h3 className="sec-head">{selected ? 'Caption styles · apply to selected' : 'Caption styles'}</h3>

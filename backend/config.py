@@ -32,5 +32,8 @@ SUPPORTED_TEXT = ("Supported files: photos JPG, PNG, WebP (transparency kept); a
                   "videos MP4, MOV, MKV, WebM (WebM VP9 and MOV ProRes 4444 keep transparency); "
                   "audio MP3, WAV, M4A, AAC, OGG.")
 
+# Online demo (e.g. a Hugging Face Space): files in DATA_DIR are lost when the server restarts.
+EPHEMERAL = os.environ.get("VAARTHAI_EPHEMERAL", "").strip().lower() in ("1", "true", "yes")
+
 FFMPEG = os.environ.get("FFMPEG_BIN", "ffmpeg")
 FFPROBE = os.environ.get("FFPROBE_BIN", "ffprobe")

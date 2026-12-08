@@ -1,16 +1,17 @@
 // Full-frame compositor shared by the browser preview and the Node export.
 // Per frame: main video (speed, effects, transitions) → overlay tracks
 // (transform, keyframes, masks, effects, in/out transitions) → adjustment
-// layers → text tracks → premium captions.
+// layers → text tracks → premium captions → person cut-outs (front layers).
 //
 // Media pixels come from `env.frame()` so each side plugs in its own decoder
 // (browser: <video>/<img> elements; Node: FFmpeg-decoded frames).
 
 import { drawCaptions, type RenderCaption } from './captionRenderer.ts';
 import {
-  chromaKey, drawOverlayEffects, drawTransition, effectFilter, hashStr, layerTransition, maskPath, strokeEdge,
+  chromaKey, drawOverlayEffects, drawTransition, effectFilter, hashStr, layerTransition, maskPath, type RevealKind, strokeEdge,
   type CanvasLike, type FrameDrawer,
 } from './fx.ts';
+import { gradePixels, hasGrade } from './grade.ts';
 import {
   animatedProps, DEFAULT_SHADOW, layerSourceTime, visualLayersAt, type AdjustLayer, type Shadow, type Effect, type Layer, type MediaLayer,
   type TextLayer, type Track, type Transition,
@@ -22,7 +23,90 @@ type Ctx = CanvasRenderingContext2D;
 export type SceneClip = {
   id: string; mediaId: string; trackStart: number; in: number; out: number;
   speed?: number; effects?: Effect[]; transitionIn?: Transition;
+  frame?: ClipFrame | null;
+  /** Time-ranged framing (timeline seconds, sorted, non-overlapping); `frame` is the base outside them. */
+  frames?: FrameRange[] | null;
 };
+/** Framing for part of a clip; eases from the base frame in and out over `ease` s (default 0.3). */
+export type FrameRange = { start: number; end: number; frame: ClipFrame; ease?: number; layerId?: string };
+export const FRAME_EASE = 0.3;
+const easeInOut = (x: number) => (x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2);
+/** Range of `ranges` covering timeline time `t`. */
+export function frameRangeAt(ranges: FrameRange[] | null | undefined, t: number): FrameRange | undefined {
+  return ranges?.find((r) => t >= r.start && t <= r.end);
+}
+/** Frame drawn at timeline time `t`: the base, or a range's frame blended in/out at its edges. */
+export function frameAt(base: Partial<ClipFrame> | null | undefined, ranges: FrameRange[] | null | undefined, t: number): ClipFrame | null | undefined {
+  const r = frameRangeAt(ranges, t);
+  if (!r) return base as ClipFrame | null | undefined;
+  const len = Math.max(0, r.end - r.start);
+  const e = Math.min(Math.max(0, r.ease ?? FRAME_EASE), len / 3);
+  let w = 1;
+  if (e > 1e-6) w = easeInOut(Math.min(1, Math.max(0, Math.min(t - r.start, r.end - t) / e)));
+  if (w >= 1) return r.frame;
+  const a = normFrame(base);
+  const b = normFrame(r.frame);
+  const mix = (k: keyof ClipFrame) => a[k] + (b[k] - a[k]) * w;
+  return { scale: mix('scale'), panX: mix('panX'), panY: mix('panY'), x: mix('x'), y: mix('y') };
+}
+/**
+ * Framing of a main-track clip: zoom (1–3) around the centre, pan inside the
+ * overflow (-1..1, same maths as media layers), then offset of the whole
+ * picture in frame units (-0.5..0.5). No frame = plain fit.
+ */
+export type ClipFrame = { scale: number; panX: number; panY: number; x?: number; y?: number };
+const clampN = (v: unknown, lo: number, hi: number, d: number) => {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : d;
+  return Math.min(hi, Math.max(lo, n));
+};
+/** Clamped frame values (defaults for missing fields). */
+export function normFrame(f?: Partial<ClipFrame> | null): Required<ClipFrame> {
+  return {
+    scale: clampN(f?.scale, 1, 4, 1), panX: clampN(f?.panX, -1, 1, 0), panY: clampN(f?.panY, -1, 1, 0),
+    x: clampN(f?.x, -0.5, 0.5, 0), y: clampN(f?.y, -0.5, 0.5, 0),
+  };
+}
+/** True when the frame changes the picture (anything but 100 % / centred). */
+export function frameActive(f?: Partial<ClipFrame> | null): boolean {
+  if (!f) return false;
+  const n = normFrame(f);
+  return Math.abs(n.scale - 1) > 1e-3 || [n.panX, n.panY, n.x, n.y].some((v) => Math.abs(v) > 1e-3);
+}
+/** How far the framed picture overflows the frame on each side (fractions of W / H). */
+export function frameOverflow(iw: number, ih: number, W: number, H: number, f?: Partial<ClipFrame> | null) {
+  const n = normFrame(f);
+  const s = Math.min(W / iw, H / ih) * n.scale;
+  return { x: Math.max(0, (iw * s - W) / 2) / W, y: Math.max(0, (ih * s - H) / 2) / H };
+}
+/** Total picture shift along an axis (frame fractions, + = right / down): pan inside the overflow + offset. */
+export function frameShift(f: Partial<ClipFrame> | null | undefined, axis: 'x' | 'y', ov: { x: number; y: number }) {
+  const n = normFrame(f);
+  return -(axis === 'x' ? n.panX : n.panY) * ov[axis] + n[axis];
+}
+/** Frame with a new total shift: pans first (no empty edges), the rest becomes an offset. */
+export function withFrameShift(f: Partial<ClipFrame> | null | undefined, axis: 'x' | 'y', d: number, ov: { x: number; y: number }): ClipFrame {
+  const n = normFrame(f);
+  const o = ov[axis];
+  let pan = 0;
+  let off = d;
+  if (o > 1e-6) {
+    if (Math.abs(d) <= o) { pan = -d / o; off = 0; } else { pan = -Math.sign(d); off = d - Math.sign(d) * o; }
+  }
+  const r4 = (v: number) => Math.round(v * 1e4) / 1e4 || 0;
+  pan = r4(Math.min(1, Math.max(-1, pan)));
+  off = r4(Math.min(0.5, Math.max(-0.5, off)));
+  return axis === 'x' ? { ...n, panX: pan, x: off } : { ...n, panY: pan, y: off };
+}
+/** Placement of a clip picture (iw×ih) on a W×H frame. */
+export function framedRect(iw: number, ih: number, W: number, H: number, f?: Partial<ClipFrame> | null, extraScale = 1) {
+  const n = normFrame(f);
+  const s = Math.min(W / iw, H / ih) * n.scale * extraScale;
+  const w = iw * s;
+  const h = ih * s;
+  const ox = -Math.max(0, (w - W) / 2) * n.panX + n.x * W;
+  const oy = -Math.max(0, (h - H) / 2) * n.panY + n.y * H;
+  return { x: (W - w) / 2 + ox, y: (H - h) / 2 + oy, w, h };
+}
 export type SceneMedia = { id: string; kind: 'video' | 'image' | 'audio'; width?: number; height?: number };
 export type Scene = {
   background: string;
@@ -33,6 +117,8 @@ export type Scene = {
   captions: RenderCaption[]; // premium captions only (simple ones are libass / DOM)
   hideVideo?: boolean;
   hideCaptions?: boolean;
+  /** Paused preview: stacked captions show all lines (no one-by-one). */
+  allLines?: boolean;
 };
 export type CompositorEnv = {
   createCanvas(w: number, h: number): CanvasLike;
@@ -61,14 +147,27 @@ function clipFrame(_scene: Scene, env: CompositorEnv, c: SceneClip, t: number) {
   return env.frame(`clip:${c.id}`, c.mediaId, src);
 }
 
-function drawContain(ctx: Ctx, img: CanvasImageSource, iw: number, ih: number, W: number, H: number, o: Parameters<FrameDrawer>[1]) {
-  const s = Math.min(W / iw, H / ih) * (o.scale ?? 1);
-  const dw = iw * s;
-  const dh = ih * s;
+/** The picture with the colour grade applied to its pixels (no larger than the output needs). */
+function graded(env: CompositorEnv, key: string, img: CanvasImageSource, iw: number, ih: number, max: number, effects: Effect[], t: number): CanvasImageSource {
+  const s = Math.min(1, max / Math.max(iw, ih));
+  const w = Math.max(2, Math.round(iw * s));
+  const h = Math.max(2, Math.round(ih * s));
+  const cv = scratchCanvas(env, key, w, h);
+  const c = cv.getContext('2d') as Ctx;
+  c.clearRect(0, 0, w, h);
+  c.drawImage(img, 0, 0, w, h);
+  const d = c.getImageData(0, 0, w, h);
+  gradePixels(d.data, effects, w, h, t);
+  c.putImageData(d, 0, 0);
+  return cv as unknown as CanvasImageSource;
+}
+
+function drawContain(ctx: Ctx, img: CanvasImageSource, iw: number, ih: number, W: number, H: number, o: Parameters<FrameDrawer>[1], frame?: ClipFrame | null) {
+  const r = framedRect(iw, ih, W, H, frame, o.scale ?? 1);
   ctx.save();
   if (o.alpha != null) ctx.globalAlpha *= o.alpha;
   if (o.filter && o.filter !== 'none') ctx.filter = o.filter;
-  ctx.drawImage(img, (W - dw) / 2 + (o.dx ?? 0), (H - dh) / 2 + (o.dy ?? 0), dw, dh);
+  ctx.drawImage(img, r.x + (o.dx ?? 0), r.y + (o.dy ?? 0), r.w, r.h);
   ctx.restore();
 }
 
@@ -78,7 +177,8 @@ function clipDrawer(scene: Scene, env: CompositorEnv, c: SceneClip, t: number, W
     if (!img) return;
     const { w, h } = mediaSize(scene, c.mediaId, img);
     const f = effectFilter(c.effects, 0);
-    drawContain(ctx, img, w, h, W, H, { ...o, filter: [o.filter, f].filter((x) => x && x !== 'none').join(' ') || 'none' });
+    const pic = hasGrade(c.effects) ? graded(env, `g:${c.id}`, img, w, h, Math.max(W, H), c.effects!, t) : img;
+    drawContain(ctx, pic, w, h, W, H, { ...o, filter: [o.filter, f].filter((x) => x && x !== 'none').join(' ') || 'none' }, frameAt(c.frame, c.frames, t));
   };
 }
 
@@ -108,12 +208,27 @@ function drawMain(ctx: Ctx, scene: Scene, t: number, W: number, H: number, env: 
 // Layers
 // ---------------------------------------------------------------------------
 
+/** Clip the box (centred on the origin) to the part a reveal has uncovered. */
+function revealClip(ctx: Ctx, rv: { kind: RevealKind; q: number }, bw: number, bh: number) {
+  const q = Math.max(0, Math.min(1, rv.q));
+  ctx.beginPath();
+  switch (rv.kind) {
+    case 'wipeleft': ctx.rect(-bw / 2, -bh / 2, bw * q, bh); break;
+    case 'wiperight': ctx.rect(bw / 2 - bw * q, -bh / 2, bw * q, bh); break;
+    case 'wipeup': ctx.rect(-bw / 2, bh / 2 - bh * q, bw, bh * q); break;
+    case 'wipedown': ctx.rect(-bw / 2, -bh / 2, bw, bh * q); break;
+    case 'open': ctx.rect(-bw * q / 2, -bh / 2, bw * q, bh); break;
+    case 'circle': ctx.arc(0, 0, Math.hypot(bw, bh) / 2 * q + 0.01, 0, Math.PI * 2); break;
+  }
+  ctx.clip();
+}
+
 /** Combined in/out transition state of a layer at time t. */
 function transitionState(l: MediaLayer | TextLayer | AdjustLayer, t: number, W: number) {
   const seed = hashStr(l.id);
   const lt = t - l.start;
   const rt = l.end - t;
-  let r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0 };
+  let r: ReturnType<typeof layerTransition> = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, reveal: null };
   if (l.transIn && lt < l.transIn.duration) r = layerTransition(l.transIn.type, lt / l.transIn.duration, W, seed);
   else if (l.transOut && rt < l.transOut.duration) r = layerTransition(l.transOut.type, rt / l.transOut.duration, W, seed + 7);
   return r;
@@ -152,8 +267,8 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   const ow = Math.max(2, Math.min(4096, Math.ceil(bw)));
   const oh = Math.max(2, Math.min(4096, Math.ceil(bh)));
   const img = env.frame(`layer:${l.id}`, l.mediaId, layerSourceTime(l, t));
-  const alpha = Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
-  if (alpha <= 0) return;
+  const alpha = Math.max(0, Math.min(1, a.opacity)) * (tr.reveal ? 1 : tr.alpha);
+  if (alpha <= 0 || (tr.reveal && tr.reveal.q <= 0)) return;
 
   // 1. Content (cover-fit, zoom, pan, flip) + effects on the layer canvas.
   const off = scratchCanvas(env, `c:${l.id}`, ow, oh);
@@ -181,9 +296,11 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   content(effectFilter(l.effects, (a.blur + tr.blur) * k));
 
   // 2. Chroma key on the straight-alpha pixels (before effects that add light).
-  if (l.chroma?.on && img) {
+  const grade = hasGrade(l.effects);
+  if ((l.chroma?.on || grade) && img) {
     const d = o.getImageData(0, 0, ow, oh);
-    chromaKey(d.data, l.chroma);
+    if (l.chroma?.on) chromaKey(d.data, l.chroma);
+    if (grade) gradePixels(d.data, l.effects!, ow, oh, t);
     o.putImageData(d, 0, 0);
   }
   drawOverlayEffects(o, l.effects?.filter((e) => e.type !== 'bw'), { x: -bw / 2, y: -bh / 2, w: bw, h: bh }, t, k, env,
@@ -214,7 +331,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
     if (shaped) {
       // Feathered shapes shrink by the feather so the soft edge stays inside the box.
       const inset = feather > 0.3 && !l.mask?.invert ? feather : 0;
-      maskPath(m, l.mask, Math.max(1, bw - inset * 2), Math.max(1, bh - inset * 2), k);
+      maskPath(m, l.mask, Math.max(1, bw - inset * 2), Math.max(1, bh - inset * 2), k, t);
     } else {
       m.beginPath();
       m.rect(-bw / 2, -bh / 2, bw, bh);
@@ -236,13 +353,13 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   if (!l.mask?.invert && l.mask?.border && l.mask.border.width > 0) {
     o.save();
     if (cropped) { o.beginPath(); o.rect(-bw / 2 + cl, -bh / 2 + ct, bw - cl - cr, bh - ct - cb); o.clip(); }
-    maskPath(o, l.mask, bw, bh, k);
+    maskPath(o, l.mask, bw, bh, k, t);
     o.lineWidth = l.mask.border.width * k * 2; // half falls outside the shape and is clipped
     o.strokeStyle = l.mask.border.color;
     o.save();
-    maskPath(o, l.mask, bw, bh, k);
+    maskPath(o, l.mask, bw, bh, k, t);
     o.clip();
-    maskPath(o, l.mask, bw, bh, k);
+    maskPath(o, l.mask, bw, bh, k, t);
     o.stroke();
     o.restore();
     o.restore();
@@ -256,6 +373,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   ctx.translate(a.x * W + tr.dx, a.y * H + tr.dy);
   ctx.rotate((a.rotation * Math.PI) / 180);
   ctx.scale(tr.scale, tr.scale);
+  if (tr.reveal) revealClip(ctx, tr.reveal, bw, bh);
   const sh = shadowOf(l.mask);
   if (sh) {
     ctx.shadowColor = sh.color;
@@ -265,7 +383,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   }
   ctx.drawImage(off as unknown as CanvasImageSource, -bw / 2, -bh / 2, ow, oh);
   ctx.shadowColor = 'rgba(0,0,0,0)';
-  if (l.mask?.edge && !l.mask.invert) strokeEdge(ctx, l.mask.edge, bw, bh, k); // divider can overhang the box
+  if (l.mask?.edge && !l.mask.invert) strokeEdge(ctx, l.mask.edge, bw, bh, k, t); // divider can overhang the box
   ctx.restore();
   postTransitionFx(ctx, tr, W, H);
 }
@@ -290,19 +408,40 @@ function postTransitionFx(ctx: Ctx, tr: { flash: number; leak: number }, W: numb
   }
 }
 
-function drawTextLayer(ctx: Ctx, l: TextLayer, t: number, W: number, H: number, images: (id: string) => CanvasImageSource | null) {
+function drawTextLayer(ctx: Ctx, l: TextLayer, t: number, W: number, H: number, images: (id: string) => CanvasImageSource | null, env: CompositorEnv) {
   const a = animatedProps(l, t);
   const tr = transitionState(l, t, W);
-  ctx.save();
-  ctx.globalAlpha *= Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
-  ctx.globalCompositeOperation = BLEND[l.blend] ?? 'source-over';
-  ctx.translate(a.x * W + tr.dx, a.y * H + tr.dy);
-  ctx.rotate((a.rotation * Math.PI) / 180);
+  const alpha = Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
+  if (alpha <= 0) return;
+  const mode = BLEND[l.blend] ?? 'source-over';
+  // A blend mode or opacity must apply to the finished text (fill + outline + shadow together), not to each
+  // stroke on its own, or the pieces blend into each other and the text looks muddy. So draw it on its own
+  // canvas first, then put that onto the frame once.
+  const whole = mode !== 'source-over' || alpha < 1;
+  const off = whole ? scratchCanvas(env, `t:${l.id}`, W, H) : null;
+  const c = off ? (off.getContext('2d') as Ctx) : ctx;
+  c.save();
+  if (off) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
+    c.filter = 'none';
+    c.clearRect(0, 0, W, H);
+  }
+  c.translate(a.x * W + tr.dx, a.y * H + tr.dy);
+  c.rotate((a.rotation * Math.PI) / 180);
   const s = a.scale * tr.scale;
-  ctx.scale(s, s);
-  if (a.blur + tr.blur > 0.3) ctx.filter = `blur(${((a.blur + tr.blur) * (W / 1080)).toFixed(1)}px)`;
-  drawTemplate(ctx, l, t - l.start, l.end - l.start, W, H, { image: images });
-  ctx.restore();
+  c.scale(s, s);
+  if (a.blur + tr.blur > 0.3) c.filter = `blur(${((a.blur + tr.blur) * (W / 1080)).toFixed(1)}px)`;
+  drawTemplate(c, l, t - l.start, l.end - l.start, W, H, { image: images });
+  c.restore();
+  if (off) {
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.globalCompositeOperation = mode;
+    ctx.drawImage(off as unknown as CanvasImageSource, 0, 0);
+    ctx.restore();
+  }
   postTransitionFx(ctx, tr, W, H);
 }
 
@@ -311,15 +450,22 @@ function drawAdjustLayer(ctx: Ctx, l: AdjustLayer, t: number, W: number, H: numb
   const alpha = Math.max(0, Math.min(1, a.opacity)) * transitionState(l, t, W).alpha;
   if (alpha <= 0) return;
   const filter = effectFilter(l.effects, a.blur * (W / 1080));
-  const needsCopy = filter !== 'none' || l.effects?.some((e) => e.type === 'glow' || e.type === 'motionblur');
+  const grade = hasGrade(l.effects);
+  const needsCopy = grade || filter !== 'none' || l.effects?.some((e) => e.type === 'glow' || e.type === 'motionblur');
   let snap: CanvasLike | null = null;
   if (needsCopy) {
     snap = env.createCanvas(W, H);
     (snap.getContext('2d') as Ctx).drawImage(target as unknown as CanvasImageSource, 0, 0);
   }
+  if (snap && grade) {
+    const c = snap.getContext('2d') as Ctx;
+    const d = c.getImageData(0, 0, W, H);
+    gradePixels(d.data, l.effects!, W, H, t);
+    c.putImageData(d, 0, 0);
+  }
   ctx.save();
   ctx.globalAlpha *= alpha;
-  if (snap && filter !== 'none') {
+  if (snap && (grade || filter !== 'none')) {
     ctx.filter = filter;
     ctx.drawImage(snap as unknown as CanvasImageSource, 0, 0);
     ctx.filter = 'none';
@@ -344,14 +490,17 @@ export function drawFrame(target: CanvasLike, scene: Scene, t: number, W: number
   ctx.fillRect(0, 0, W, H);
   drawMain(ctx, scene, t, W, H, env);
   const images = (id: string) => env.frame(`img:${id}`, id, 0);
-  for (const l of visualLayersAt(scene.layers, scene.tracks, t)) {
+  const visible = visualLayersAt(scene.layers, scene.tracks, t);
+  for (const l of visible) {
+    if (l.kind === 'media' && l.front) continue; // drawn after the captions
     if (l.kind === 'media') drawMediaLayer(ctx, scene, l, t, W, H, env);
-    else if (l.kind === 'text') drawTextLayer(ctx, l, t, W, H, images);
+    else if (l.kind === 'text') drawTextLayer(ctx, l, t, W, H, images, env);
     else drawAdjustLayer(ctx, l, t, W, H, env, target);
   }
   if (!scene.hideCaptions && scene.captions.length) {
     let snap: CanvasLike | null = null;
     drawCaptions(ctx, scene.captions, t, W, H, {
+      allLines: scene.allLines,
       backdrop: (c, rect) => {
         if (!snap) {
           snap = env.createCanvas(W, H);
@@ -365,6 +514,8 @@ export function drawFrame(target: CanvasLike, scene: Scene, t: number, W: number
       },
     });
   }
+  // Person cut-outs go on top of text and captions, so the text looks like it is behind the person.
+  for (const l of visible) if (l.kind === 'media' && l.front) drawMediaLayer(ctx, scene, l, t, W, H, env);
   ctx.restore();
 }
 

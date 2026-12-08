@@ -27,9 +27,42 @@ FONTS = {
     "HindMadurai-Bold.ttf": "https://github.com/google/fonts/raw/main/ofl/hindmadurai/HindMadurai-Bold.ttf",
     "BalooThambi2.ttf": "https://github.com/google/fonts/raw/main/ofl/baloothambi2/BalooThambi2%5Bwght%5D.ttf",
     "Catamaran.ttf": "https://github.com/google/fonts/raw/main/ofl/catamaran/Catamaran%5Bwght%5D.ttf",
+    # Serif fonts for "Story" stacked captions
+    "Tinos-Regular.ttf": "https://github.com/google/fonts/raw/main/ofl/tinos/Tinos-Regular.ttf",
+    "Gelasio.ttf": "https://github.com/google/fonts/raw/main/ofl/gelasio/Gelasio%5Bwght%5D.ttf",
+}
+
+# Licence texts saved next to the fonts as LICENSE-<Family>.txt.
+# Tinos has no OFL.txt in google/fonts: the standard OFL text + its METADATA copyright line is written.
+G = "https://github.com/google/fonts/raw/main/"
+LICENCES = {
+    "Gelasio": (G + "ofl/gelasio/OFL.txt", None),
+    "Tinos": (G + "ofl/gelasio/OFL.txt", G + "ofl/tinos/METADATA.pb"),
 }
 dst = Path(__file__).resolve().parent.parent / "fonts"
 dst.mkdir(exist_ok=True)
+
+
+def fetch_licences() -> bool:
+    good = True
+    for fam, (ofl_url, meta_url) in LICENCES.items():
+        out = dst / f"LICENSE-{fam}.txt"
+        if out.exists():
+            continue
+        try:
+            text = urllib.request.urlopen(ofl_url, timeout=60).read().decode("utf-8")
+            if meta_url:
+                meta = urllib.request.urlopen(meta_url, timeout=60).read().decode("utf-8")
+                cr = next((ln.split('"')[1] for ln in meta.splitlines() if "copyright:" in ln), f"Copyright The {fam} Project Authors")
+                body = text[text.find("This Font Software"):]
+                text = cr + "\n\n" + body
+            out.write_text(text, encoding="utf-8")
+            print("lic  ", out.name)
+        except Exception as e:  # noqa: BLE001
+            good = False
+            print("fail ", out.name, e, file=sys.stderr)
+    return good
+
 ok = True
 for name, url in FONTS.items():
     f = dst / name
@@ -52,6 +85,7 @@ STATIC = {  # variable file -> (static file, weight)
     "Rubik.ttf": ("Rubik-ExtraBold.ttf", 800),
     "BalooThambi2.ttf": ("BalooThambi2-ExtraBold.ttf", 800),
     "Catamaran.ttf": ("Catamaran-ExtraBold.ttf", 800),
+    "Gelasio.ttf": ("Gelasio-Regular.ttf", 400),
 }
 try:
     from fontTools.ttLib import TTFont
@@ -76,6 +110,7 @@ else:
 RENAMED = {  # file -> (source url, weight or None, family name)
     "MontserratBlackItalic.ttf": ("https://github.com/google/fonts/raw/main/ofl/montserrat/Montserrat-Italic%5Bwght%5D.ttf", 900, "Montserrat Black Italic"),
     "PoppinsBlackItalic.ttf": ("https://github.com/google/fonts/raw/main/ofl/poppins/Poppins-BlackItalic.ttf", None, "Poppins Black Italic"),
+    "Tinos-Italic.ttf": ("https://github.com/google/fonts/raw/main/ofl/tinos/Tinos-Italic.ttf", None, "Tinos Italic"),
 }
 try:
     import io
@@ -111,4 +146,5 @@ else:
             ok = False
             print("fail ", fname, e, file=sys.stderr)
 
+ok = fetch_licences() and ok
 sys.exit(0 if ok else 1)

@@ -2,10 +2,12 @@
 // raw RGBA frames (drawn by shared/captionRenderer.ts) for FFmpeg.
 
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { drawCaptions, drawFrostMask, isVisible, type RenderCaption } from '../shared/captionRenderer.ts';
+import { SYSTEM_FONTS, addSystemFonts, systemFamilyName } from '../shared/systemFonts.ts';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const FONTS_DIR = join(ROOT, 'assets', 'fonts');
@@ -17,7 +19,24 @@ export function registerFonts(dir = FONTS_DIR): void {
   for (const f of manifest) {
     if (!GlobalFonts.registerFromPath(join(dir, f.file), f.family)) throw new Error(`Could not load font ${f.file}`);
   }
+  registerSystemFonts();
   fontsReady = true;
+}
+
+/** System fonts installed here (Times New Roman, Impact): read in place, never copied. Same lookup as backend/services/system_fonts.py. */
+export function registerSystemFonts(): string[] {
+  let out = '';
+  try {
+    out = execFileSync('fc-list', ['--format', '%{family[0]}|%{style[0]}|%{file}\n'], { encoding: 'utf8', timeout: 20000 });
+  } catch { return []; }
+  const keys: string[] = [];
+  for (const line of out.split('\n')) {
+    const [fam, style, file] = line.split('|');
+    const f = SYSTEM_FONTS.find((x) => x.family === fam && x.style === style && !keys.includes(x.key));
+    if (f && file && GlobalFonts.registerFromPath(file, systemFamilyName(f.key))) keys.push(f.key);
+  }
+  addSystemFonts(keys);
+  return keys;
 }
 
 export type OverlayJob = {

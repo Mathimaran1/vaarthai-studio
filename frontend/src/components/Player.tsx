@@ -8,15 +8,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useEditor, type PlayerZoom } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
-import { refWidth, timelineDuration } from '../lib/projectOps';
+import { musicFadeGain, refWidth, timelineDuration } from '../lib/projectOps';
+import { autoReframe, fillScale } from '../lib/reframe';
 import { safeZones } from '../lib/presets';
 import { formatClock } from '../lib/time';
-import type { AudioClip, MediaItem, Ratio } from '../types';
+import { previewStep } from '../lib/previewRange';
+import { voiceSegments } from '../lib/api';
+import type { AudioClip, MediaItem, Project, Ratio } from '../types';
+import { duckGainDb } from '../../../shared/audioDuck.ts';
 import CaptionOverlay from './CaptionOverlay';
 import CompositorCanvas from './CompositorCanvas';
 import LayerHandles from './LayerHandles';
 import SfxPlayers from './SfxPlayers';
 import { Icons, ProgressBar } from './ui';
+import BoxSelect from './BoxSelect';
 
 const RATIO_NUM: Record<Ratio, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 };
 export const ZOOMS: PlayerZoom[] = ['fit', 0.5, 0.75, 1, 1.5, 2];
@@ -41,6 +46,7 @@ export default function Player() {
   const safe = useEditor((s) => s.safe);
   const dragging = useEditor((s) => s.dragging);
   const guides = useEditor((s) => s.guides);
+  const dragTip = useEditor((s) => s.dragTip);
   const task = useEditor((s) => s.task);
   const zoom = useEditor((s) => s.playerZoom);
   const set = useEditor((s) => s.set);
@@ -137,6 +143,7 @@ export default function Player() {
   useEffect(() => {
     if (!playing) {
       cancelAnimationFrame(clockRef.current.raf);
+      if (useEditor.getState().previewRange) useEditor.getState().set({ previewRange: null }); // paused by the user
       return;
     }
     clockRef.current.last = performance.now();
@@ -148,6 +155,12 @@ export default function Player() {
       const dt = Math.min(0.1, (now - clockRef.current.last) / 1000) * (ed.playbackRate || 1);
       clockRef.current.last = now;
       const t = ed.time + dt;
+      const stop = previewStep(ed.previewRange, t);
+      if (stop) {
+        ed.seek(stop.time);
+        ed.set(stop);
+        return;
+      }
       if (t >= dur) {
         ed.set({ time: dur, playing: false });
         return;
@@ -201,6 +214,7 @@ export default function Player() {
           <div className="relative overflow-hidden select-none shrink-0 shadow-[0_0_0_1px_#26262c]" style={{ width: frame.w, height: frame.h, background: bg }}
             onPointerDown={(e) => { if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.bg) select(null); }}>
             <CompositorCanvas frameW={frame.w} frameH={frame.h} />
+            <BoxSelect />
             {!project.videoTrack.length && (
               <div data-bg="1" className="absolute inset-0 flex items-center justify-center text-[#6b6b75] text-sm text-center px-6">Add a video from the Media tab to start</div>
             )}
@@ -217,6 +231,12 @@ export default function Player() {
             )}
             {guides.v && <div className="absolute left-1/2 top-0 bottom-0 border-l border-dashed border-mint pointer-events-none" />}
             {guides.h && <div className="absolute top-1/2 left-0 right-0 border-t border-dashed border-mint pointer-events-none" />}
+            {guides.xs?.map((x) => <div key={`gx${x}`} className="absolute top-0 bottom-0 border-l border-dashed border-[#ff5fa2] pointer-events-none" style={{ left: `${x * 100}%` }} />)}
+            {guides.ys?.map((y) => <div key={`gy${y}`} className="absolute left-0 right-0 border-t border-dashed border-[#ff5fa2] pointer-events-none" style={{ top: `${y * 100}%` }} />)}
+            {dragTip && (
+              <div aria-live="off" className="absolute z-30 pointer-events-none px-1.5 py-0.5 rounded bg-black/80 text-white text-[11px] tabular-nums whitespace-nowrap"
+                style={{ left: `${dragTip.x * 100}%`, top: `${dragTip.y * 100}%`, transform: `translate(${dragTip.x > 0.75 ? 'calc(-100% - 12px)' : '14px'}, ${dragTip.y > 0.9 ? 'calc(-100% - 10px)' : '14px'})` }}>{dragTip.text}</div>
+            )}
 
             <LayerHandles frameW={frame.w} frameH={frame.h} />
             {!tracks.captions?.hidden && <CaptionOverlay frameW={frame.w} frameH={frame.h} scale={capScale} />}
@@ -234,7 +254,14 @@ export default function Player() {
         </button>
         <div className="flex items-center justify-end gap-1.5">
           <label className="sr-only" htmlFor="ratio-select">Ratio</label>
-          <select id="ratio-select" value={project.ratio} title="Ratio" onChange={(e) => update((p) => ({ ...p, ratio: e.target.value as Ratio }))}
+          <select id="ratio-select" value={project.ratio} title="Ratio" onChange={(e) => {
+            const ratio = e.target.value as Ratio;
+            update((p) => ({ ...p, ratio }));
+            const q = useProjectStore.getState().project!;
+            if (q.videoTrack.some((c) => { const m = q.media.find((x) => x.id === c.mediaId); return !!m?.width && !!m.height && fillScale(m.width, m.height, ratio) >= 1.1 && !c.frame; })) {
+              useEditor.getState().toast({ kind: 'info', text: `Switched to ${ratio}. Some clips do not fill the frame.`, action: { label: 'Fill the frame', run: () => void autoReframe() } });
+            }
+          }}
             className="h-7 rounded-md bg-field hover:bg-hover px-1.5 text-xs">
             <option value="9:16">9:16</option><option value="16:9">16:9</option><option value="1:1">1:1</option>
           </select>
@@ -253,13 +280,36 @@ export default function Player() {
   );
 }
 
-/** Hidden <audio> elements kept in sync with the timeline clock. */
+/** Voice Speech_Segments per project + main audio (in memory only: no undo step, no project change). */
+const NO_SEGS: [number, number][] = [];
+const voiceCache = new Map<string, [number, number][] | null>();
+const voiceKey = (p: Project) =>
+  JSON.stringify([p.id, !!p.tracks?.video?.muted, p.videoTrack.map((c) => [c.mediaId, c.in, c.out, c.speed ?? 1])]);
+
+/** Segments for preview ducking; fetched once when a ducked music clip exists. */
+function useVoiceSegments(needed: boolean): [number, number][] {
+  const project = useProjectStore((s) => s.project);
+  const key = project && needed && project.videoTrack.length && !project.tracks?.video?.muted ? voiceKey(project) : '';
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!key || voiceCache.has(key) || !project) return;
+    voiceCache.set(key, null); // pending
+    voiceSegments(project)
+      .then((r) => { voiceCache.set(key, r.segments.map((s) => [s.start, s.end])); bump((n) => n + 1); })
+      .catch(() => { voiceCache.set(key, []); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return (key && voiceCache.get(key)) || NO_SEGS;
+}
+
+/** Hidden <audio> elements kept in sync with the timeline clock. Ducked clips follow the voice (approximate). */
 function MusicPlayers({ clips, media, muted }: { clips: AudioClip[]; media: MediaItem[]; muted: boolean }) {
   const refs = useRef(new Map<string, HTMLAudioElement>());
   const playing = useEditor((s) => s.playing);
   const time = useEditor((s) => s.time);
   const seekNonce = useEditor((s) => s.seekNonce);
   const lastNonce = useRef(seekNonce);
+  const segs = useVoiceSegments(!muted && clips.some((c) => c.duck));
 
   useEffect(() => {
     const reseek = lastNonce.current !== seekNonce;
@@ -267,7 +317,8 @@ function MusicPlayers({ clips, media, muted }: { clips: AudioClip[]; media: Medi
     for (const c of clips) {
       const a = refs.current.get(c.id);
       if (!a) continue;
-      a.volume = Math.min(1, Math.max(0, c.volume));
+      const duck = c.duck ? 10 ** (duckGainDb(time, segs) / 20) : 1;
+      a.volume = Math.min(1, Math.max(0, c.volume * duck * musicFadeGain(c, time)));
       a.muted = muted;
       const local = c.in + (time - c.trackStart);
       const inRange = time >= c.trackStart && local < c.out;
@@ -279,7 +330,7 @@ function MusicPlayers({ clips, media, muted }: { clips: AudioClip[]; media: Medi
       if (reseek || Math.abs(a.currentTime - local) > 0.3) a.currentTime = Math.max(0, local);
       if (a.paused) void a.play().catch(() => undefined);
     }
-  }, [clips, time, playing, seekNonce, muted]);
+  }, [clips, time, playing, seekNonce, muted, segs]);
 
   return (
     <>

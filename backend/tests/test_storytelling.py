@@ -84,7 +84,7 @@ def test_broll_suggestions():
 def test_stock_search_and_import_guard(monkeypatch, tmp_path):
     monkeypatch.setattr(storytelling, "SETTINGS_FILE", tmp_path / "settings.json")
     assert client.get("/api/stock/search", params={"provider": "pexels", "q": "laptop"}).json()["error"]["code"] == "stock_key"
-    assert client.put("/api/settings/stock", json={"pexels": "k1", "pixabay": "k2"}).json() == {"pexels": True, "pixabay": True}
+    assert client.put("/api/settings/stock", json={"pexels": "k1", "pixabay": "k2"}).json() == {"pexels": True, "pixabay": True, "env": {}}
 
     class R:
         def __init__(self, data):
@@ -111,3 +111,20 @@ def test_sfx_pack():
     items = client.get("/api/sfx").json()
     assert {i["id"] for i in items} >= {"whoosh", "pop", "swoosh", "click", "ding", "riser", "impact", "shutter"}
     assert client.get(items[0]["url"]).status_code == 200
+
+
+def test_needs_compositor_for_framed_clip():
+    from models import Project
+    clip = {"id": "a", "mediaId": "m", "trackStart": 0, "in": 0, "out": 2}
+    plain = Project.model_validate({"id": "p", "name": "p", "ratio": "9:16", "videoTrack": [clip]})
+    assert not needs_compositor(plain)
+    same = Project.model_validate({"id": "p", "name": "p", "ratio": "9:16", "videoTrack": [{**clip, "frame": {"scale": 1, "panX": 0, "panY": 0}}]})
+    assert not needs_compositor(same)
+    framed = Project.model_validate({"id": "p", "name": "p", "ratio": "9:16", "videoTrack": [{**clip, "frame": {"scale": 1.4, "panX": 0, "panY": -0.5}}]})
+    assert needs_compositor(framed)
+    ranged = Project.model_validate({"id": "p", "name": "p", "ratio": "9:16", "videoTrack": [{**clip, "frames": [
+        {"start": 0.5, "end": 1.5, "frame": {"scale": 1, "panX": 0, "panY": 0, "y": 0.14}}]}]})
+    assert needs_compositor(ranged)
+    idle = Project.model_validate({"id": "p", "name": "p", "ratio": "9:16", "videoTrack": [{**clip, "frames": [
+        {"start": 0.5, "end": 1.5, "frame": {"scale": 1, "panX": 0, "panY": 0}}]}]})
+    assert not needs_compositor(idle)
