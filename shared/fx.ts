@@ -275,7 +275,7 @@ export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: Fra
   const mid = 1 - Math.abs(2 * p - 1); // 0 → 1 → 0
   switch (type) {
     case 'pop': case 'slideup': case 'slidedown': case 'slideleft': case 'slideright':
-    case 'wipeleft': case 'wiperight': case 'wipeup': case 'wipedown': case 'circle': case 'open': case 'blurin': // overlay-only entrances: a cut between clips just dissolves
+    case 'wipeleft': case 'wiperight': case 'wipeup': case 'wipedown': case 'circle': case 'open': case 'blurin': case 'bouncein': case 'elastic': case 'spin': case 'swingin': case 'flip': case 'dropin': case 'stretch': case 'corner': // overlay-only entrances: a cut between clips just dissolves
     case 'dissolve':
       A(ctx, {});
       B(ctx, { alpha: easeInOutCubic(p) });
@@ -360,7 +360,7 @@ export type RevealKind = 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'cir
 export function layerTransition(type: TransitionType, p: number, W: number, seed: number) {
   const q = easeOutCubic(p);
   const k = W / 1080;
-  const r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, reveal: null as null | { kind: RevealKind; q: number } };
+  const r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, rot: 0, sx: 1, sy: 1, reveal: null as null | { kind: RevealKind; q: number } };
   switch (type) {
     case 'dissolve': r.alpha = q; break;
     case 'flash': r.alpha = q; r.flash = 1 - Math.abs(2 * p - 1); break;
@@ -373,6 +373,17 @@ export function layerTransition(type: TransitionType, p: number, W: number, seed
     case 'wipeleft': case 'wiperight': case 'wipeup': case 'wipedown': case 'circle': case 'open':
       r.reveal = { kind: type, q: easeInOutCubic(p) }; r.alpha = p; break; // media layers clip to the shape (alpha is only used by text, which fades)
     case 'blurin': r.blur = 40 * k * (1 - q); r.alpha = Math.min(1, p * 2.5); break;
+    case 'bouncein': { const n = 7.5625; let x = p; let b: number;
+      if (x < 1 / 2.75) b = n * x * x; else if (x < 2 / 2.75) { x -= 1.5 / 2.75; b = n * x * x + 0.75; } else if (x < 2.5 / 2.75) { x -= 2.25 / 2.75; b = n * x * x + 0.9375; } else { x -= 2.625 / 2.75; b = n * x * x + 0.984375; }
+      r.dy = -0.6 * W * (1 - b); r.alpha = Math.min(1, p * 4); break; }
+    case 'elastic': r.scale = p >= 1 ? 1 : 1 - Math.cos(p * Math.PI * 4.5) * (1 - p) ** 2; r.alpha = Math.min(1, p * 4); break;
+    case 'spin': r.rot = -200 * (1 - q); r.scale = 0.3 + 0.7 * q; r.alpha = Math.min(1, p * 2); break;
+    case 'swingin': r.rot = 35 * Math.cos(p * Math.PI * 3) * (1 - p); r.alpha = Math.min(1, p * 3); break;
+    case 'flip': r.sx = Math.max(0.02, Math.sin((q * Math.PI) / 2)); r.alpha = Math.min(1, p * 3); break;
+    case 'dropin': { const fall = Math.min(1, p / 0.65), land = clamp01((p - 0.65) / 0.35), squash = Math.sin(land * Math.PI) * 0.22;
+      r.dy = -0.7 * W * (1 - fall * fall); r.sx = 1 + squash; r.sy = 1 - squash; r.alpha = Math.min(1, p * 4); break; }
+    case 'stretch': r.sy = Math.max(0.02, q); r.sx = 1 + 0.25 * (1 - q); r.alpha = Math.min(1, p * 3); break;
+    case 'corner': r.dx = 0.7 * W * (1 - q); r.dy = -0.7 * W * (1 - q); r.rot = 18 * (1 - q); r.alpha = Math.min(1, p * 3); break;
     case 'slideleft': r.dx = W * (1 - q); break;
     case 'slideright': r.dx = -W * (1 - q); break;
     case 'whipleft': r.dx = W * (1 - q); r.blur = 30 * k * (1 - q); break;

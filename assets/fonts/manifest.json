@@ -100,6 +100,31 @@
     "italic": false
   },
   {
+    "family": "VSP Special Elite 400",
+    "file": "Special-Elite-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Unbounded 900",
+    "file": "Unbounded-900.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Caveat 700",
+    "file": "Caveat-700.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Nosifer 400",
+    "file": "Nosifer-400.ttf",
+    "italic": false
+  },
+  {
+    "family": "VSP Patrick Hand 400",
+    "file": "Patrick-Hand-400.ttf",
+    "italic": false
+  },
+  {
     "family": "VSP Noto Sans Tamil 700",
     "file": "Noto-Sans-Tamil-700.ttf",
     "italic": false

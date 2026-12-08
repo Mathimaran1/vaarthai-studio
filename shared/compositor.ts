@@ -228,7 +228,7 @@ function transitionState(l: MediaLayer | TextLayer | AdjustLayer, t: number, W: 
   const seed = hashStr(l.id);
   const lt = t - l.start;
   const rt = l.end - t;
-  let r: ReturnType<typeof layerTransition> = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, reveal: null };
+  let r: ReturnType<typeof layerTransition> = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, rot: 0, sx: 1, sy: 1, reveal: null };
   if (l.transIn && lt < l.transIn.duration) r = layerTransition(l.transIn.type, lt / l.transIn.duration, W, seed);
   else if (l.transOut && rt < l.transOut.duration) r = layerTransition(l.transOut.type, rt / l.transOut.duration, W, seed + 7);
   return r;
@@ -371,8 +371,8 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   ctx.globalAlpha *= alpha;
   ctx.globalCompositeOperation = BLEND[l.blend] ?? 'source-over';
   ctx.translate(a.x * W + tr.dx, a.y * H + tr.dy);
-  ctx.rotate((a.rotation * Math.PI) / 180);
-  ctx.scale(tr.scale, tr.scale);
+  ctx.rotate(((a.rotation + tr.rot) * Math.PI) / 180);
+  ctx.scale(tr.scale * tr.sx, tr.scale * tr.sy);
   if (tr.reveal) revealClip(ctx, tr.reveal, bw, bh);
   const sh = shadowOf(l.mask);
   if (sh) {
@@ -429,9 +429,9 @@ function drawTextLayer(ctx: Ctx, l: TextLayer, t: number, W: number, H: number, 
     c.clearRect(0, 0, W, H);
   }
   c.translate(a.x * W + tr.dx, a.y * H + tr.dy);
-  c.rotate((a.rotation * Math.PI) / 180);
+  c.rotate(((a.rotation + tr.rot) * Math.PI) / 180);
   const s = a.scale * tr.scale;
-  c.scale(s, s);
+  c.scale(s * tr.sx, s * tr.sy);
   if (a.blur + tr.blur > 0.3) c.filter = `blur(${((a.blur + tr.blur) * (W / 1080)).toFixed(1)}px)`;
   drawTemplate(c, l, t - l.start, l.end - l.start, W, H, { image: images });
   c.restore();

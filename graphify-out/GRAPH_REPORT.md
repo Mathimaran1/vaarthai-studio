@@ -1,17 +1,17 @@
-# Graph Report - bc  (2026-12-08)
+# Graph Report - bc  (2026-12-09)
 
 ## Corpus Check
-- 231 files · ~204,990 words
+- 232 files · ~206,866 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 6 file(s) not represented in the graph (top: (none) 4, .kiro 1, .css 1)
 
 ## Summary
-- 2509 nodes · 8138 edges · 74 communities (70 shown, 4 thin omitted)
+- 2517 nodes · 8165 edges · 83 communities (77 shown, 6 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 151 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `0f14ff11`
+- Built from commit: `c8e06b32`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -27,7 +27,7 @@
 - ffmpeg_service.py
 - export.py
 - Timeline.tsx
-- anim.py
+- layerOps.ts
 - FriendlyError
 - Editor.tsx
 - Editor Left Panel
@@ -38,13 +38,13 @@
 - PropertiesPanel.tsx
 - Frontend Dev Dependencies
 - StoryPanels.tsx
-- Layer Properties Panel
+- editorActions.ts
 - premiumPresets.ts
 - stackStyle.ts
 - Canvas Caption Renderer
 - compositor.ts
 - fonts.ts
-- playwright
+- check-background-ui.mjs
 - captionAnim.ts
 - TypeScript Config
 - Root Package Scripts
@@ -55,7 +55,7 @@
 - compose.ts
 - stack.test.ts
 - main.py
-- layerOps.ts
+- LayoutsPanel.tsx
 - FxThumb.tsx
 - parseCaptions.ts
 - stackOps.ts
@@ -63,80 +63,89 @@
 - speech_timing.py
 - BehindPersonPanel.tsx
 - itemFx.ts
-- CaptionOverlay.tsx
-- stack.test.ts
+- StackOverlay.tsx
+- stack.ts
 - ref_node_path
-- editorStore.ts
+- Player.tsx
 - grade.ts
 - test_google_timing.py
 - PremiumEditor.tsx
-- premiumLines.test.ts
+- Caption
 - word_align.py
 - Home.tsx
 - premiumStack.test.ts
-- emptyProject
+- captionTiming.test.ts
 - frame.test.ts
 - beatOps.ts
-- addCaptionAtPlayhead
-- SliderField.tsx
-- screenColour.ts
-- overlay_assets.py
+- useEditor
+- ui.tsx
+- story.test.ts
+- ExportDialog.tsx
 - front.test.ts
+- premiumPresets.ts
+- Settings.tsx
+- CompositorCanvas.tsx
 - check-lines-together-ui.mjs
 - check-overlay-ui.mjs
 - overlayCore.ts
+- CaptionTransform.tsx
+- textblend.test.ts
 - run-all.sh
 - docker-start.sh
+- check-overlay-parity.mjs
+- check-caption-group-ui.mjs
 - check-group-lines-ui.mjs
+- check-clean-ui.mjs
+- check-looks-ui.mjs
 
 ## God Nodes (most connected - your core abstractions)
-1. `useEditor` - 107 edges
-2. `useProjectStore` - 107 edges
+1. `useProjectStore` - 107 edges
+2. `useEditor` - 107 edges
 3. `Project` - 54 edges
 4. `react` - 54 edges
 5. `FriendlyError` - 49 edges
 6. `useSettings` - 48 edges
 7. `Job` - 42 edges
 8. `Timeline()` - 42 edges
-9. `vitest` - 39 edges
+9. `vitest` - 40 edges
 10. `uid()` - 32 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `main()` --uses--> `ExportRequest`  [INFERRED]
-  scripts/style_sheet.py → backend/models.py
-- `main()` --calls--> `create_job()`  [INFERRED]
-  scripts/style_sheet.py → backend/jobs.py
 - `measure()` --calls--> `layoutLine()`  [EXTRACTED]
   render/premiumStack.test.ts → shared/stack.ts
 - `boxes` --calls--> `layoutLine()`  [EXTRACTED]
   render/stack.test.ts → shared/stack.ts
-- `main()` --indirect_call--> `run_job()`  [INFERRED]
-  scripts/style_sheet.py → backend/jobs.py
+- `newMediaLayer()` --calls--> `layoutFor()`  [EXTRACTED]
+  frontend/src/lib/layerOps.ts → shared/layers.ts
+- `setProp()` --calls--> `setKeyframe()`  [EXTRACTED]
+  frontend/src/lib/layerOps.ts → shared/layers.ts
+- `toggleKeyframe()` --calls--> `setKeyframe()`  [EXTRACTED]
+  frontend/src/lib/layerOps.ts → shared/layers.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (74 total, 4 thin omitted)
+## Communities (83 total, 6 thin omitted)
 
 ### Community 0 - "textTemplates.ts"
-Cohesion: 0.11
-Nodes (36): cache, TEMPLATE_GROUPS, TemplateGroup, templateThumb(), TEXT_TEMPLATE_PRESETS, TextTemplatePreset, alphaBBox(), drawContain() (+28 more)
+Cohesion: 0.25
+Nodes (20): easeOutCubic(), familyFor(), bignum(), clamp01(), countUp(), Ctx, drawTemplate(), endCard() (+12 more)
 
 ### Community 1 - "ass_builder.py"
-Cohesion: 0.06
-Nodes (65): Caption, CaptionStyle, Word, premium_to_simple(), _anim_tags(), alpha(), fmt(), ass_color() (+57 more)
+Cohesion: 0.05
+Nodes (68): Caption, CaptionStyle, Word, delete_user_font(), _anim_tags(), alpha(), fmt(), ass_color() (+60 more)
 
 ### Community 2 - "api.ts"
-Cohesion: 0.09
-Nodes (41): run(), addGoogleKey(), ApiError, estimateTiming(), ExportResult, findSubject(), getJob(), getMedia() (+33 more)
+Cohesion: 0.14
+Nodes (24): BrollPanel(), addGoogleKey(), ApiError, estimateTiming(), getJob(), getMedia(), listBackups(), listSfx() (+16 more)
 
 ### Community 3 - "timing.py"
-Cohesion: 0.12
-Nodes (16): JobCancelled, Project, duck_segments(), align(), AlignBlock, AlignReq, estimate(), EstimateReq (+8 more)
+Cohesion: 0.09
+Nodes (22): JobCancelled, AudioClip, Clip, ExportAudio, ExportExtras, MediaItem, Project, TrackFlags (+14 more)
 
 ### Community 4 - "LayerProps.tsx"
 Cohesion: 0.06
-Nodes (48): DELETE_LABEL, FIELD_LABELS, PROPS, propUnit(), TransformFields(), setProp(), photo, toggleKeyframe() (+40 more)
+Nodes (39): photo, PRO, AdjustLayer, Animatable, ANIMATABLE, Animated, Base, Blend (+31 more)
 
 ### Community 5 - "storytelling.py"
 Cohesion: 0.07
@@ -144,99 +153,95 @@ Nodes (34): add_google_key(), _add_key(), broll_suggest(), env_google_keys(), _e
 
 ### Community 6 - "Upload.tsx"
 Cohesion: 0.16
-Nodes (24): backupProject(), truncateMedia(), uploadMedia(), UploadResult, deleteProject(), key(), listProjects(), loadProject() (+16 more)
+Nodes (23): backupProject(), truncateMedia(), uploadMedia(), UploadResult, key(), loadProject(), metaFor(), saveProject() (+15 more)
 
 ### Community 7 - "Font Download Scripts"
 Cohesion: 0.06
-Nodes (20): save_stock_keys(), fontconfig_env(), found(), video(), renamed(), test_import_static_and_variable_font(), build_project(), main() (+12 more)
+Nodes (21): save_stock_keys(), fontconfig_env(), found(), video(), renamed(), test_import_static_and_variable_font(), presets(), test_premium_alignment_in_export() (+13 more)
 
 ### Community 8 - "ffmpeg_service.py"
 Cohesion: 0.04
-Nodes (51): Job, work(), atempo_chain(), _audio_out(), detect_speech_regions_ffmpeg(), duck_db_expr(), duck_expr(), escape_filter_path() (+43 more)
+Nodes (52): Job, _process(), work(), atempo_chain(), _audio_out(), detect_speech_regions_ffmpeg(), duck_db_expr(), duck_expr() (+44 more)
 
 ### Community 9 - "export.py"
 Cohesion: 0.06
-Nodes (39): create_job(), run_job(), AudioClip, Clip, ExportAudio, ExportExtras, ExportRequest, MediaItem (+31 more)
+Nodes (34): create_job(), run_job(), ExportRequest, compose_job(), duck_segments(), export(), _export(), finish() (+26 more)
 
 ### Community 10 - "Timeline.tsx"
-Cohesion: 0.07
-Nodes (50): LayerTrackHead(), NewOverlayZone(), ROW_H, ROW_H_COMPACT, RulerMarkers(), update(), addOverlay(), DragGhost() (+42 more)
+Cohesion: 0.08
+Nodes (30): ROW_H, ROW_H_COMPACT, DragState, Filmstrip(), ROW_COMPACT, ROW_FULL, Timeline(), TrackHead() (+22 more)
 
-### Community 11 - "anim.py"
-Cohesion: 0.06
-Nodes (27): work(), clean_mask(), cut_out_person(), emit(), put(), reader(), despill(), find_subject() (+19 more)
+### Community 11 - "layerOps.ts"
+Cohesion: 0.12
+Nodes (36): COLORS, Drag, label(), LayerRow(), LayerTrackHead(), MainTransitions(), NewOverlayZone(), NONE (+28 more)
 
 ### Community 12 - "FriendlyError"
-Cohesion: 0.08
-Nodes (33): FriendlyError, compose_job(), _media_file(), cutout(), CutoutRequest, _derived(), describe(), get_media() (+25 more)
+Cohesion: 0.04
+Nodes (58): FriendlyError, _media_file(), cutout(), work(), CutoutRequest, _derived(), describe(), get_media() (+50 more)
 
 ### Community 13 - "Editor.tsx"
-Cohesion: 0.12
-Nodes (30): FindReplaceDialog(), LeftPanel(), KEYS, ShortcutsDialog(), Check(), Dialog(), Toasts(), pollJob() (+22 more)
+Cohesion: 0.24
+Nodes (16): Toasts(), addCaptionAtPlayhead(), refreshMediaUntilReady(), captionSlot(), fixOverlaps(), overlappingIds(), placeNewCaption(), placeNewCaptionAnywhere() (+8 more)
 
 ### Community 14 - "Editor Left Panel"
-Cohesion: 0.08
-Nodes (37): CAPTION_VIEWS, EFFECT_VIEWS, Group, GROUP_OF, IconC, MEDIA_VIEWS, QuickSettings(), SHORT (+29 more)
+Cohesion: 0.11
+Nodes (27): PremiumStyles(), StylesPanel(), FitBox(), SavedLayout, ANIMATIONS, BUILTIN_PRESETS, DEPRECATED_PRESETS, FONTS (+19 more)
 
 ### Community 15 - "projectOps.ts"
-Cohesion: 0.11
-Nodes (39): ADD_CAPTION_BLOCKED, ImportTarget, splitAtPlayhead(), trimAtPlayhead(), addMusicAt(), CAPTION_GAP, clampCaption(), clipAt() (+31 more)
+Cohesion: 0.13
+Nodes (29): FindReplaceDialog(), Check(), remapFrames(), CAPTION_GAP, countMatches(), deleteClip(), escapeRe(), findRegex() (+21 more)
 
 ### Community 16 - "types.ts"
 Cohesion: 0.07
-Nodes (25): img, proj, vid, song, vid, BackgroundTask, CaptionsTab, EditorState (+17 more)
+Nodes (35): img, proj, vid, main, MOVES, NEW, photo, proj (+27 more)
 
 ### Community 17 - "Project"
-Cohesion: 0.14
-Nodes (40): boxOf(), CropSide, LayerHandles(), NONE, Apply, applyMove(), applyZoom(), clipOverflow() (+32 more)
+Cohesion: 0.09
+Nodes (56): boxOf(), CropSide, LayerHandles(), NONE, Apply, applyMove(), applyZoom(), clipOverflow() (+48 more)
 
 ### Community 18 - "storyLooks.ts"
-Cohesion: 0.05
-Nodes (82): LookTile(), SAMPLE, sampleLines(), StackLooks(), cap(), measure(), storyProject(), BACKDROPS (+74 more)
+Cohesion: 0.09
+Nodes (54): LookTile(), SAMPLE, sampleLines(), StackLooks(), squashedWords(), tileCrop(), applyLook(), canvasMeasure() (+46 more)
 
 ### Community 19 - "PropertiesPanel.tsx"
-Cohesion: 0.16
-Nodes (24): DIMS, AnimationTab(), AnimGrid(), AnimTile(), ApplyAllFooter(), CaptionProps(), captionTabs(), EMOJIS (+16 more)
+Cohesion: 0.11
+Nodes (55): DELETE_LABEL, EffectsFields(), FIELD_LABELS, LayerProps(), MainClipExtras(), MediaFields(), MediaQuick(), PROPS (+47 more)
 
 ### Community 20 - "Frontend Dev Dependencies"
-Cohesion: 0.06
-Nodes (39): dependencies, idb-keyval@^6.3.0, react@^19.3.1, react-dom@^19.3.1, react-resizable-panels@^4.27.0, react-router-dom@^7.18.7, zundo@^2.3.0, zustand@^5.1.0 (+31 more)
+Cohesion: 0.07
+Nodes (37): dependencies, idb-keyval@^6.3.0, react@^19.3.1, react-dom@^19.3.1, react-resizable-panels@^4.27.0, zundo@^2.3.0, zustand@^5.1.0, devDependencies (+29 more)
 
 ### Community 21 - "StoryPanels.tsx"
-Cohesion: 0.10
-Nodes (49): sampleEffect(), COLORS, Drag, label(), LayerRow(), NONE, r3(), RowProps (+41 more)
+Cohesion: 0.12
+Nodes (40): sampleEffect(), addTemplate(), addTemplatePreset(), AppliedBadge(), applyEffect(), applyTransition(), autoSfx(), brandData() (+32 more)
 
-### Community 22 - "Layer Properties Panel"
-Cohesion: 0.18
-Nodes (24): AppliedFx(), setEffect(), update(), EffectsFields(), LayerProps(), MainClipExtras(), MediaFields(), MediaQuick() (+16 more)
+### Community 22 - "editorActions.ts"
+Cohesion: 0.13
+Nodes (27): pollJob(), addImportedMedia(), addMusic(), applyCaptions(), deleteKey(), deleteSelection(), ed(), importFiles() (+19 more)
 
 ### Community 23 - "premiumPresets.ts"
-Cohesion: 0.27
-Nodes (10): LooksPanel(), applyPack(), clearGrade(), isGrade(), Pack, PACKS, BUILTIN_PRESETS, stacked() (+2 more)
+Cohesion: 0.33
+Nodes (9): LooksPanel(), PanelGroup(), applyPack(), clearGrade(), isGrade(), Pack, PACKS, applyPreset() (+1 more)
 
 ### Community 24 - "stackStyle.ts"
-Cohesion: 0.19
-Nodes (21): CaptionTransform(), resize(), sizeOf(), ColorDot(), TextTab(), safeY(), applyStackedToAll(), Box (+13 more)
+Cohesion: 0.23
+Nodes (11): BACKDROPS, Box, contrast(), lum(), nearestStyle(), pickBackdrop(), readsAnywhere(), scaleLines() (+3 more)
 
 ### Community 25 - "Canvas Caption Renderer"
-Cohesion: 0.11
-Nodes (32): boxRect(), captionBounds(), caseOf(), clamp(), Ctx, drawCaption(), drawFrostMask(), DrawOptions (+24 more)
+Cohesion: 0.16
+Nodes (23): boxRect(), captionBounds(), caseOf(), clamp(), Ctx, drawCaption(), drawFrostMask(), DrawOptions (+15 more)
 
 ### Community 26 - "compositor.ts"
-Cohesion: 0.10
-Nodes (34): covers(), activeSources(), BLEND, clampN(), clipDrawer(), clipDuration(), clipFrame(), Ctx (+26 more)
+Cohesion: 0.13
+Nodes (29): activeSources(), BLEND, clipDrawer(), clipDuration(), clipFrame(), Ctx, drawAdjustLayer(), drawContain() (+21 more)
 
 ### Community 27 - "fonts.ts"
-Cohesion: 0.13
+Cohesion: 0.14
 Nodes (19): FontPicker(), byFamily, CAPTION_FONTS, cssFontFamily(), faceCss(), FONT_GROUPS, FontGroup, fontHasTamil() (+11 more)
 
-### Community 28 - "playwright"
-Cohesion: 0.05
-Nodes (22): playwright, errors, [S, sample], errors, [S, sample, music], errors, [S, sample], errors (+14 more)
-
 ### Community 29 - "captionAnim.ts"
-Cohesion: 0.13
-Nodes (22): DEFAULT_STYLE, STYLE_SECTIONS, animDurations(), AnimFrame, animOpacity(), animProgress(), AnimStyle, backOut() (+14 more)
+Cohesion: 0.15
+Nodes (20): animDurations(), AnimFrame, animOpacity(), animProgress(), AnimStyle, backOut(), captionAnimFrame(), clamp01() (+12 more)
 
 ### Community 30 - "TypeScript Config"
 Cohesion: 0.11
@@ -248,139 +253,151 @@ Nodes (18): description, devDependencies, concurrently@^9.0.0, playwright@1.55, 
 
 ### Community 32 - "CaptionsPanel.tsx"
 Cohesion: 0.09
-Nodes (55): addFrom(), afterAdd(), Block, BlockTimingDialog(), CaptionListToolbar(), CaptionsPanel(), commitBlocks(), commitBlocksGoogle() (+47 more)
+Nodes (56): addFrom(), afterAdd(), Block, BlockTimingDialog(), CaptionList(), CaptionListToolbar(), CaptionsPanel(), commitBlocks() (+48 more)
 
 ### Community 33 - "fx.ts"
-Cohesion: 0.20
-Nodes (19): pts(), chromaKey(), clamp01(), Ctx, drawOverlayEffects(), drawTransition(), easeInOutCubic(), easeOutCubic() (+11 more)
+Cohesion: 0.21
+Nodes (18): pts(), chromaKey(), clamp01(), Ctx, drawOverlayEffects(), drawTransition(), easeInOutCubic(), edgePoints() (+10 more)
 
 ### Community 34 - "premium.ts"
 Cohesion: 0.23
-Nodes (13): CompositorCanvas(), makeCanvas(), PremiumCanvas(), isCanvasCaption(), loadPremiumFonts(), premiumBounds(), premiumFontsLoaded(), toRenderCaption() (+5 more)
+Nodes (18): PremiumCanvas(), sampleCaption(), Tile(), isCanvasCaption(), loadPremiumFonts(), newPresetId(), premiumFontsLoaded(), toRenderCaption() (+10 more)
 
 ### Community 35 - "LineAnimTab.tsx"
-Cohesion: 0.06
-Nodes (69): clampDur(), IN_CHIPS, LineAnimTab(), MORE_IN, Pick(), Range(), FieldRow(), at() (+61 more)
+Cohesion: 0.09
+Nodes (44): clampDur(), IN_CHIPS, LineAnimTab(), MORE_IN, Pick(), at(), m, applyAnimPreset() (+36 more)
 
 ### Community 36 - "compose.ts"
-Cohesion: 0.24
-Nodes (5): AnyCanvas, composeFrames(), ComposeJob, decodeSize(), VideoDecoder
+Cohesion: 0.23
+Nodes (6): AnyCanvas, composeFrames(), ComposeJob, decodeSize(), VideoDecoder, registerFonts()
 
 ### Community 37 - "stack.test.ts"
 Cohesion: 0.18
 Nodes (11): @napi-rs/canvas, dependencies, @napi-rs/canvas@^1.2.1, name, private, scripts, samples, style-review (+3 more)
 
 ### Community 38 - "main.py"
-Cohesion: 0.06
-Nodes (18): get_job(), friendly_error_handler(), spa(), delete_user_font(), _family_and_weight(), list_system_fonts(), list_user_fonts(), system_font_file() (+10 more)
+Cohesion: 0.07
+Nodes (14): get_job(), friendly_error_handler(), spa(), _family_and_weight(), list_system_fonts(), list_user_fonts(), system_font_file(), upload_font() (+6 more)
 
-### Community 39 - "layerOps.ts"
-Cohesion: 0.08
-Nodes (61): Anim, ed(), LayoutIcon(), LayoutsPanel(), loadAnim(), Picking, targetMediaLayer(), toast() (+53 more)
+### Community 39 - "LayoutsPanel.tsx"
+Cohesion: 0.14
+Nodes (31): Anim, ed(), LayoutIcon(), LayoutsPanel(), loadAnim(), NEWER, Picking, targetMediaLayer() (+23 more)
 
 ### Community 40 - "FxThumb.tsx"
-Cohesion: 0.21
-Nodes (12): canvasOf(), FxThumb(), pictures(), restAt(), sceneFor(), ThumbShow, setup(), applyMotion() (+4 more)
+Cohesion: 0.16
+Nodes (16): canvasOf(), FxThumb(), pictures(), restAt(), sceneFor(), ThumbShow, EMPTY_FX_TEXT, FxTarget (+8 more)
 
 ### Community 41 - "parseCaptions.ts"
-Cohesion: 0.11
-Nodes (34): ProjectName(), TopBar(), Logo(), blocks(), clean(), cleanBlockTimes(), isSrt(), isTimeBlocks() (+26 more)
+Cohesion: 0.20
+Nodes (23): blocks(), clean(), cleanBlockTimes(), isSrt(), isTimeBlocks(), isVtt(), normalise(), parseCaptions() (+15 more)
 
 ### Community 42 - "stackOps.ts"
-Cohesion: 0.09
-Nodes (58): SplitToLinesCard(), LineHint(), LinePosition(), LinesTab(), NumberPopCard(), Range(), addLine(), applyLineStyleToAll() (+50 more)
+Cohesion: 0.12
+Nodes (44): LineHint(), LinePosition(), LinesTab(), NumberPopCard(), Range(), MoreMenu(), addLine(), applyLineStyleToAll() (+36 more)
 
 ### Community 43 - "ref_node_fs"
-Cohesion: 0.05
-Nodes (22): job, OverlayJob, errors, [S, sample], errors, [S, sample, photo], errors, [S, sample] (+14 more)
+Cohesion: 0.04
+Nodes (25): playwright, errors, [S, sample], errors, [S, sample, photo], errors, [S, sample, music], errors (+17 more)
 
 ### Community 46 - "speech_timing.py"
-Cohesion: 0.12
-Nodes (23): available(), probe(), align(), align_times(), best(), rate_cost(), _clip(), estimate() (+15 more)
+Cohesion: 0.09
+Nodes (30): available(), align(), align_times(), best(), rate_cost(), _clip(), estimate(), lay_out() (+22 more)
 
 ### Community 47 - "BehindPersonPanel.tsx"
-Cohesion: 0.18
-Nodes (25): BackgroundPanel(), ed(), Pick, BehindPersonPanel(), captionsSpan(), cutoutMinutes(), cutRange(), defaultRange() (+17 more)
+Cohesion: 0.12
+Nodes (35): BackgroundPanel(), ed(), Pick, BehindPersonPanel(), captionsSpan(), cutoutMinutes(), cutRange(), defaultRange() (+27 more)
 
 ### Community 48 - "itemFx.ts"
-Cohesion: 0.12
-Nodes (34): addEffects(), Applied, appliedItems(), appliedKeysFor(), AppliedKind, copy(), effectName(), effectsOf() (+26 more)
+Cohesion: 0.13
+Nodes (32): AppliedFx(), setEffect(), update(), Applied, appliedItems(), appliedKeysFor(), AppliedKind, copy() (+24 more)
 
-### Community 49 - "CaptionOverlay.tsx"
-Cohesion: 0.14
-Nodes (28): CaptionBox(), CaptionOverlay(), captionTextStyle(), Corner, DragMode, InlineEditor(), isCorner(), outlineShadow() (+20 more)
+### Community 49 - "StackOverlay.tsx"
+Cohesion: 0.17
+Nodes (21): Box, boxOf(), Mode, StackBox(), useShift(), lineBoxes(), axisLock(), captionPos() (+13 more)
 
-### Community 50 - "stack.test.ts"
-Cohesion: 0.18
-Nodes (8): boxes, cap, ctx, cv, fams, lines, py, STORY_STACK
+### Community 50 - "stack.ts"
+Cohesion: 0.09
+Nodes (30): autoStack(), autoStackCaption(), inDelay(), autoDelays(), BOX_H, clean(), Ctx, DEFAULT_KEYWORDS (+22 more)
 
 ### Community 51 - "ref_node_path"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (11): backend, child, root, venvPy, out, root, sample, sizes (+3 more)
 
-### Community 52 - "editorStore.ts"
-Cohesion: 0.09
-Nodes (38): Box, BoxSelect(), dB(), estimateMB(), ExportDialog(), loudnessLine(), MBPS, Res (+30 more)
+### Community 52 - "Player.tsx"
+Cohesion: 0.15
+Nodes (17): Box, BoxSelect(), fitBox(), MusicPlayers(), NO_SEGS, Player(), RATIO_NUM, useVoiceSegments() (+9 more)
 
 ### Community 53 - "grade.ts"
-Cohesion: 0.10
-Nodes (37): CHANNELS, CurvesEditor(), Adjust, ADJUST_SLIDERS, adjustColour(), clamp01(), Filter, filterById() (+29 more)
+Cohesion: 0.11
+Nodes (36): CHANNELS, CurvesEditor(), adjustColour(), clamp01(), filterById(), filterColour(), luma(), AT (+28 more)
 
 ### Community 54 - "test_google_timing.py"
 Cohesion: 0.05
-Nodes (33): build_body(), call_google(), _google_message(), key_ready(), KeyInvalid, KeyLimited, KeyPool, mask() (+25 more)
+Nodes (34): build_body(), call_google(), chunk_audio(), _google_message(), key_ready(), KeyInvalid, KeyLimited, KeyPool (+26 more)
 
 ### Community 55 - "PremiumEditor.tsx"
-Cohesion: 0.18
-Nodes (17): EM, PremiumEditor(), Slider(), SOFT_SHADOW, TEXT_COLOURS, Toggle(), PremiumStyles(), sampleCaption() (+9 more)
+Cohesion: 0.19
+Nodes (13): Range(), EM, PremiumEditor(), Slider(), SOFT_SHADOW, TEXT_COLOURS, Toggle(), fromShown() (+5 more)
 
-### Community 56 - "premiumLines.test.ts"
-Cohesion: 0.36
-Nodes (7): premiumCap(), captionPos(), isStackedCap(), nudgeCaptionPx(), r4(), setCaptionPos(), setLinesProp()
+### Community 56 - "Caption"
+Cohesion: 0.15
+Nodes (13): cap(), cap(), measure(), storyProject(), premiumCap(), newCaption(), cap(), stacked() (+5 more)
 
 ### Community 57 - "word_align.py"
 Cohesion: 0.10
 Nodes (20): align_tokens(), sim(), _fix_spans(), normalise(), _proportional(), _put(), _settle_words(), similarity() (+12 more)
 
 ### Community 58 - "Home.tsx"
-Cohesion: 0.32
-Nodes (10): EPHEMERAL_TEXT, EphemeralBanner(), EphemeralNotice(), isEphemeral(), SystemCheck, systemCheck(), setPendingFile(), Home() (+2 more)
+Cohesion: 0.22
+Nodes (15): react-router-dom@^7.18.7, EPHEMERAL_TEXT, EphemeralBanner(), EphemeralNotice(), isEphemeral(), SystemCheck, systemCheck(), deleteProject() (+7 more)
 
 ### Community 59 - "premiumStack.test.ts"
 Cohesion: 0.10
 Nodes (16): ctx, cv, lines, mctx, measure(), mW, mY, pc (+8 more)
 
-### Community 60 - "emptyProject"
-Cohesion: 0.25
-Nodes (7): project(), GoogleTiming, project(), proj(), project(), result, emptyProject()
+### Community 60 - "captionTiming.test.ts"
+Cohesion: 0.11
+Nodes (21): project(), GoogleTiming, project(), proj(), ADD_CAPTION_BLOCKED, project(), result, DEFAULT_STYLE (+13 more)
 
 ### Community 61 - "frame.test.ts"
 Cohesion: 0.13
 Nodes (18): BG, BLUE, checks, env, px(), rangedPx(), ranges, RED (+10 more)
 
 ### Community 62 - "beatOps.ts"
-Cohesion: 0.16
-Nodes (17): BeatSync(), EVERY, beatPunch(), beatTimes(), clearBeats(), decodeMono(), findBeats(), setBeatMarkers() (+9 more)
+Cohesion: 0.25
+Nodes (13): BeatSync(), EVERY, beatPunch(), beatTimes(), clearBeats(), decodeMono(), findBeats(), setBeatMarkers() (+5 more)
 
-### Community 63 - "addCaptionAtPlayhead"
-Cohesion: 0.24
-Nodes (15): AutoStackDialog(), CaptionList(), addCaptionAtPlayhead(), canAddCaptionAt(), captionSlot(), fixOverlaps(), neighbourBounds(), overlappingIds() (+7 more)
+### Community 63 - "useEditor"
+Cohesion: 0.09
+Nodes (33): AutoStackDialog(), CAPTION_VIEWS, EFFECT_VIEWS, Group, GROUP_OF, IconC, LeftPanel(), MEDIA_VIEWS (+25 more)
 
-### Community 64 - "SliderField.tsx"
-Cohesion: 0.26
-Nodes (7): clampShown(), NumberField(), NumberFieldProps, parseNumber(), fromShown(), shownDigits(), toShown()
+### Community 64 - "ui.tsx"
+Cohesion: 0.12
+Nodes (22): RulerMarkers(), addOverlay(), DragGhost(), MediaPanel(), Tab, TINTS, ProjectName(), TopBar() (+14 more)
 
-### Community 65 - "screenColour.ts"
-Cohesion: 0.43
-Nodes (4): detectScreen(), hex(), Screen, screenFromPixels()
+### Community 65 - "story.test.ts"
+Cohesion: 0.11
+Nodes (26): defaultMeasure(), cap, ctx, fams, ink(), PHRASE, story, storyCaption() (+18 more)
 
-### Community 66 - "overlay_assets.py"
-Cohesion: 0.29
-Nodes (8): alpha_videos(), ff(), greenscreen(), logo(), make_all(), product(), star(), sticker()
+### Community 66 - "ExportDialog.tsx"
+Cohesion: 0.14
+Nodes (22): CaptionBox(), CaptionOverlay(), captionTextStyle(), Corner, DragMode, InlineEditor(), isCorner(), outlineShadow() (+14 more)
 
 ### Community 67 - "front.test.ts"
 Cohesion: 0.22
 Nodes (10): at(), centre(), env, front, layer(), lineScene(), normal, scene() (+2 more)
+
+### Community 68 - "premiumPresets.ts"
+Cohesion: 0.12
+Nodes (12): ctx, Fill, FONT_FILES, pop, PREMIUM_FONT_CHOICES, PREMIUM_PRESETS, Preset, softShadow (+4 more)
+
+### Community 69 - "Settings.tsx"
+Cohesion: 0.23
+Nodes (14): GoogleKeyInfo, GoogleStatus, googleStatus(), orderGoogleKeys(), removeGoogleKey(), saveStockKeys(), StockStatus, stockStatus() (+6 more)
+
+### Community 70 - "CompositorCanvas.tsx"
+Cohesion: 0.24
+Nodes (7): CompositorCanvas(), makeCanvas(), buildScene(), SourcePool, CompositorEnv, Scene, CanvasLike
 
 ### Community 71 - "check-lines-together-ui.mjs"
 Cohesion: 0.29
@@ -391,30 +408,50 @@ Cohesion: 0.33
 Nodes (5): errors, fileInput, layer(), [S, starter, green, photo, bad], st()
 
 ### Community 73 - "overlayCore.ts"
-Cohesion: 0.11
-Nodes (20): ctx, FONTS_DIR, needsMask(), overlayFrames(), registerFonts(), registerSystemFonts(), ROOT, writeFrames() (+12 more)
+Cohesion: 0.10
+Nodes (21): job, FONTS_DIR, needsMask(), overlayFrames(), OverlayJob, ROOT, writeFrames(), out (+13 more)
+
+### Community 74 - "CaptionTransform.tsx"
+Cohesion: 0.39
+Nodes (11): CaptionTransform(), resize(), sizeOf(), FieldRow(), safeY(), applyStackedToAll(), isStacked(), maxSize() (+3 more)
+
+### Community 75 - "textblend.test.ts"
+Cohesion: 0.33
+Nodes (6): env, full, half, layer(), render(), TextLayer
+
+### Community 78 - "check-overlay-parity.mjs"
+Cohesion: 0.29
+Nodes (6): errors, LIMIT, project, [projectFile, exportFile, outDir, starter], results, TIMES
 
 ### Community 80 - "check-group-lines-ui.mjs"
 Cohesion: 0.33
 Nodes (4): dlg, errors, [S, sample], texts
 
+### Community 81 - "check-clean-ui.mjs"
+Cohesion: 0.60
+Nodes (4): errors, probe(), shot(), step()
+
+### Community 82 - "check-looks-ui.mjs"
+Cohesion: 0.40
+Nodes (3): dlg, errors, [S, sample]
+
 ## Knowledge Gaps
-- **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **6 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `playwright` connect `playwright` to `check-lines-together-ui.mjs`, `check-overlay-ui.mjs`, `overlayCore.ts`, `ref_node_fs`, `check-group-lines-ui.mjs`, `ref_node_path`, `Root Package Scripts`?**
-  _High betweenness centrality (0.044) - this node is a cross-community bridge._
+- **Why does `playwright` connect `ref_node_fs` to `check-lines-together-ui.mjs`, `check-overlay-ui.mjs`, `overlayCore.ts`, `check-overlay-parity.mjs`, `check-caption-group-ui.mjs`, `check-group-lines-ui.mjs`, `check-clean-ui.mjs`, `check-looks-ui.mjs`, `ref_node_path`, `check-background-ui.mjs`, `Root Package Scripts`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `FriendlyError` (e.g. with `friendly_error_handler()` and `VideoMatter`) actually correct?**
   _`FriendlyError` has 5 INFERRED edges - model-reasoned connections that need verification._
-- **Should `textTemplates.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.1064102564102564 - nodes in this community are weakly interconnected._
-- **Why does `useEditor` connect `editorStore.ts` to `LayerProps.tsx`, `Timeline.tsx`, `Editor.tsx`, `Editor Left Panel`, `projectOps.ts`, `types.ts`, `Project`, `storyLooks.ts`, `PropertiesPanel.tsx`, `StoryPanels.tsx`, `Layer Properties Panel`, `premiumPresets.ts`, `stackStyle.ts`, `fonts.ts`, `CaptionsPanel.tsx`, `premium.ts`, `LineAnimTab.tsx`, `layerOps.ts`, `parseCaptions.ts`, `stackOps.ts`, `BehindPersonPanel.tsx`, `itemFx.ts`, `CaptionOverlay.tsx`, `PremiumEditor.tsx`, `emptyProject`, `beatOps.ts`, `addCaptionAtPlayhead`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Should `ass_builder.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.055633473585787754 - nodes in this community are weakly interconnected._
-- **Why does `useProjectStore` connect `CaptionOverlay.tsx` to `LayerProps.tsx`, `Timeline.tsx`, `Editor.tsx`, `Editor Left Panel`, `projectOps.ts`, `types.ts`, `Project`, `storyLooks.ts`, `PropertiesPanel.tsx`, `StoryPanels.tsx`, `Layer Properties Panel`, `premiumPresets.ts`, `stackStyle.ts`, `CaptionsPanel.tsx`, `premium.ts`, `LineAnimTab.tsx`, `layerOps.ts`, `parseCaptions.ts`, `stackOps.ts`, `BehindPersonPanel.tsx`, `itemFx.ts`, `editorStore.ts`, `PremiumEditor.tsx`, `emptyProject`, `beatOps.ts`, `addCaptionAtPlayhead`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+  _Cohesion score 0.05090909090909091 - nodes in this community are weakly interconnected._
+- **Why does `useProjectStore` connect `PropertiesPanel.tsx` to `api.ts`, `Timeline.tsx`, `layerOps.ts`, `Editor.tsx`, `Editor Left Panel`, `projectOps.ts`, `Project`, `storyLooks.ts`, `StoryPanels.tsx`, `editorActions.ts`, `premiumPresets.ts`, `CaptionsPanel.tsx`, `premium.ts`, `LineAnimTab.tsx`, `LayoutsPanel.tsx`, `FxThumb.tsx`, `stackOps.ts`, `BehindPersonPanel.tsx`, `itemFx.ts`, `StackOverlay.tsx`, `Player.tsx`, `PremiumEditor.tsx`, `Caption`, `captionTiming.test.ts`, `beatOps.ts`, `useEditor`, `ui.tsx`, `ExportDialog.tsx`, `CompositorCanvas.tsx`, `CaptionTransform.tsx`?**
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Should `api.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.09393939393939393 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.13538461538461538 - nodes in this community are weakly interconnected._
+- **Why does `useEditor` connect `useEditor` to `api.ts`, `Timeline.tsx`, `layerOps.ts`, `Editor.tsx`, `Editor Left Panel`, `projectOps.ts`, `Project`, `storyLooks.ts`, `PropertiesPanel.tsx`, `StoryPanels.tsx`, `editorActions.ts`, `premiumPresets.ts`, `fonts.ts`, `CaptionsPanel.tsx`, `premium.ts`, `LineAnimTab.tsx`, `LayoutsPanel.tsx`, `FxThumb.tsx`, `stackOps.ts`, `BehindPersonPanel.tsx`, `itemFx.ts`, `StackOverlay.tsx`, `Player.tsx`, `PremiumEditor.tsx`, `Caption`, `captionTiming.test.ts`, `beatOps.ts`, `ui.tsx`, `ExportDialog.tsx`, `CompositorCanvas.tsx`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
+- **Should `timing.py` be split into smaller, more focused modules?**
+  _Cohesion score 0.09487179487179487 - nodes in this community are weakly interconnected._

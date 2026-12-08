@@ -2,7 +2,7 @@
 // Changes apply live (canvas preview); "Save as my style" stores it as a user preset.
 
 import type { ReactNode } from 'react';
-import { PREMIUM_FONT_CHOICES, type Fill, type Preset } from '../../../shared/premiumPresets.ts';
+import { PREMIUM_FONT_CHOICES, ENTRANCE_TYPES, type EntranceType, type Fill, type Preset } from '../../../shared/premiumPresets.ts';
 import { newPresetId } from '../lib/premium';
 import { restyleCaptions, setCaptionColor, unstackNote } from '../lib/stackStyle';
 import { useEditor } from '../store/editorStore';
@@ -12,6 +12,22 @@ import type { Caption } from '../types';
 import { Icons, Segmented } from './ui';
 import SliderField, { type SliderFieldProps } from './SliderField';
 
+/** Label and default timing of each entrance. */
+const ENTRANCE: Record<EntranceType, { label: string; type: EntranceType; staggerMs: number; durationMs: number; overshoot: number }> = {
+  'spring-pop': { label: 'Spring pop', type: 'spring-pop', staggerMs: 40, durationMs: 180, overshoot: 1.7 },
+  'fade-up': { label: 'Fade up', type: 'fade-up', staggerMs: 40, durationMs: 200, overshoot: 0 },
+  'blur-in': { label: 'Blur in', type: 'blur-in', staggerMs: 70, durationMs: 220, overshoot: 0 },
+  'slide': { label: 'Slide in', type: 'slide', staggerMs: 90, durationMs: 300, overshoot: 0 },
+  'bounce': { label: 'Bounce', type: 'bounce', staggerMs: 110, durationMs: 420, overshoot: 0 },
+  'letters': { label: 'Letter by letter', type: 'letters', staggerMs: 40, durationMs: 260, overshoot: 0 },
+  'rise': { label: 'Letters rise', type: 'rise', staggerMs: 35, durationMs: 260, overshoot: 0 },
+  'type': { label: 'Typewriter', type: 'type', staggerMs: 55, durationMs: 1, overshoot: 0 },
+  'none': { label: 'None', type: 'none', staggerMs: 0, durationMs: 0, overshoot: 0 },
+};
+const timing = (t: EntranceType) => {
+  const { label: _label, ...rest } = ENTRANCE[t];
+  return rest;
+};
 const field = 'h-8 rounded-md bg-field px-2 text-[13px] w-full';
 const Row = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"><span className="text-muted w-[84px] shrink-0">{label}</span><div className="min-w-[150px] flex-1">{children}</div></div>
@@ -69,8 +85,8 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           <Color label="Custom text colour" value={fill.type === 'solid' ? fill.color : fill.stops[0][1]} onChange={setColour} />
         </div>
       </Row>
-      {p.layout === 'duo' && p.duo && (
-        <Row label="Top line colour"><Color label="Top line colour" value={p.duo.color} onChange={(v) => setP({ duo: { ...p.duo!, color: v } })} /></Row>
+      {p.duo && p.layout !== 'normal' && (
+        <Row label="Small text colour"><Color label="Small text colour" value={p.duo.color} onChange={(v) => setP({ duo: { ...p.duo!, color: v } })} /></Row>
       )}
       <Row label="Font">
         <select aria-label="Premium font" value={fontKey} className={field} onChange={(e) => {
@@ -128,10 +144,15 @@ export default function PremiumEditor({ cap }: { cap: Caption }) {
           {p.keyword && <Color label="Keyword colour" value={p.keyword.color ?? '#ffffff'} onChange={(v) => setP({ keyword: { ...p.keyword!, color: v } })} />}
         </div>
       </Row>
+      <Row label="Keeps moving">
+        <select aria-label="Keeps moving" value={p.loop ?? ''} className={field} onChange={(e) => setP({ loop: (e.target.value || undefined) as Preset['loop'] })}>
+          <option value="">No</option><option value="wave">Wave</option><option value="jitter">Jitter</option>
+        </select>
+      </Row>
       <Row label="Entrance">
         <select aria-label="Entrance" value={p.entrance.type} className={field}
-          onChange={(e) => setP({ entrance: { ...p.entrance, type: e.target.value as Preset['entrance']['type'], staggerMs: 40, durationMs: e.target.value === 'none' ? 0 : 180, overshoot: e.target.value === 'spring-pop' ? 1.7 : 0 } })}>
-          <option value="spring-pop">Spring pop</option><option value="fade-up">Fade up</option><option value="blur-in">Blur in</option><option value="none">None</option>
+          onChange={(e) => setP({ entrance: { ...p.entrance, ...timing(e.target.value as EntranceType) } })}>
+          {ENTRANCE_TYPES.map((v) => <option key={v} value={v}>{ENTRANCE[v].label}</option>)}
         </select>
       </Row>
       <Row label="Align">

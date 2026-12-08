@@ -40,7 +40,8 @@ export type EffectType = 'lightleak' | 'grain' | 'vignette' | 'motionblur' | 'tu
 export type Effect = { type: EffectType; amount: number; color?: string; curves?: import('./grade.ts').Curves; lut?: import('./grade.ts').Lut; adjust?: import('./filters.ts').Adjust; look?: string };
 export type TransitionType = 'dissolve' | 'flash' | 'lightleak' | 'zoomin' | 'zoomout' | 'whipleft' | 'whipright' | 'shake' | 'glitch'
   | 'pop' | 'slideup' | 'slidedown' | 'slideleft' | 'slideright'
-  | 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open' | 'blurin'; // the last five are for overlays only (layouts, text); a cut between two main clips treats them as a dissolve
+  | 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open' | 'blurin'
+  | 'bouncein' | 'elastic' | 'spin' | 'swingin' | 'flip' | 'dropin' | 'stretch' | 'corner'; // the last five are for overlays only (layouts, text); a cut between two main clips treats them as a dissolve
 export type Transition = { type: TransitionType; duration: number };
 export type Blend = 'normal' | 'multiply' | 'screen' | 'overlay' | 'lighten' | 'darken' | 'soft-light';
 
@@ -148,16 +149,34 @@ export const MOTION_PRESETS = [
   { id: 'pan-left', label: 'Pan left' },
   { id: 'pan-right', label: 'Pan right' },
   { id: 'punch', label: 'Punch zoom' },
+  { id: 'float', label: 'Float' }, { id: 'pulse', label: 'Pulse' }, { id: 'swing', label: 'Swing' }, { id: 'drift', label: 'Slow drift' },
+  { id: 'pan-up', label: 'Pan up' }, { id: 'pan-down', label: 'Pan down' }, { id: 'tilt-zoom', label: 'Tilt zoom' }, { id: 'heartbeat', label: 'Heartbeat' },
 ] as const;
 export type MotionPreset = (typeof MOTION_PRESETS)[number]['id'];
 
-export function motionKeyframes(preset: MotionPreset, duration: number): Partial<Record<Animatable, Keyframe[]>> {
+/** Keyframes that go round every `period` seconds: `values` are spread evenly over one period. */
+function repeat(duration: number, period: number, values: number[]): Keyframe[] {
+  const step = period / values.length;
+  const n = Math.min(400, Math.ceil(duration / step));
+  return Array.from({ length: n + 1 }, (_, i) => ({ t: Math.round(i * step * 1000) / 1000, v: Math.round(values[i % values.length] * 10000) / 10000, ease: 'easeInOut' as const }));
+}
+
+/** `base` is the layer's own box, so moving presets stay around wherever the layer sits. */
+export function motionKeyframes(preset: MotionPreset, duration: number, base: Transform = FULL_FRAME): Partial<Record<Animatable, Keyframe[]>> {
   const d = Math.max(0.3, duration);
   switch (preset) {
     case 'kenburns-in': return { scale: [{ t: 0, v: 1, ease: 'linear' }, { t: d, v: 1.15, ease: 'linear' }] };
     case 'kenburns-out': return { scale: [{ t: 0, v: 1.15, ease: 'linear' }, { t: d, v: 1, ease: 'linear' }] };
     case 'pan-left': return { scale: [{ t: 0, v: 1.12, ease: 'linear' }], panX: [{ t: 0, v: 0.8, ease: 'linear' }, { t: d, v: -0.8, ease: 'linear' }] };
     case 'pan-right': return { scale: [{ t: 0, v: 1.12, ease: 'linear' }], panX: [{ t: 0, v: -0.8, ease: 'linear' }, { t: d, v: 0.8, ease: 'linear' }] };
+    case 'float': return { y: repeat(d, 2.4, [base.y - 0.012, base.y + 0.012]) };
+    case 'pulse': return { w: repeat(d, 1.2, [base.w, base.w * 1.06]), h: repeat(d, 1.2, [base.h, base.h * 1.06]) };
+    case 'swing': return { rotation: repeat(d, 2, [base.rotation - 4, base.rotation + 4]) };
+    case 'drift': return { scale: [{ t: 0, v: 1.12, ease: 'linear' }], panX: [{ t: 0, v: -0.5, ease: 'linear' }, { t: d, v: 0.5, ease: 'linear' }], panY: [{ t: 0, v: 0.5, ease: 'linear' }, { t: d, v: -0.5, ease: 'linear' }] };
+    case 'pan-up': return { scale: [{ t: 0, v: 1.12, ease: 'linear' }], panY: [{ t: 0, v: 0.8, ease: 'linear' }, { t: d, v: -0.8, ease: 'linear' }] };
+    case 'pan-down': return { scale: [{ t: 0, v: 1.12, ease: 'linear' }], panY: [{ t: 0, v: -0.8, ease: 'linear' }, { t: d, v: 0.8, ease: 'linear' }] };
+    case 'tilt-zoom': return { scale: [{ t: 0, v: 1.18, ease: 'easeInOut' }, { t: d, v: 1.3, ease: 'linear' }], rotation: [{ t: 0, v: base.rotation - 2, ease: 'easeInOut' }, { t: d, v: base.rotation + 2, ease: 'linear' }] };
+    case 'heartbeat': return { scale: repeat(d, 1, [1, 1.12, 1, 1.07, 1, 1]) };
     case 'punch': return { scale: [{ t: 0, v: 1, ease: 'easeInOut' }, { t: 0.15, v: 1.15, ease: 'linear' }] };
   }
 }
@@ -182,6 +201,10 @@ export const LAYOUTS = [
   { id: 'gold-wave', label: 'Gold wave' },
   { id: 'torn', label: 'Torn paper' },
   { id: 'polaroid', label: 'Polaroid' },
+  { id: 'top-card', label: 'Top card' }, { id: 'bottom-card', label: 'Bottom card' }, { id: 'center-card', label: 'Centre card' },
+  { id: 'strip', label: 'Middle strip' }, { id: 'big-circle', label: 'Big circle' }, { id: 'tilt-card', label: 'Tilted card' },
+  { id: 'phone', label: 'Phone side' }, { id: 'two-cards', label: 'Two cards' }, { id: 'three-columns', label: 'Three columns' },
+  { id: 'photo-pile', label: 'Photo pile' }, { id: 'two-circles', label: 'Two circles' },
 ] as const;
 export type LayoutId = (typeof LAYOUTS)[number]['id'];
 export type Placement = { transform: Transform; mask?: Mask; transIn?: Transition };
@@ -249,11 +272,23 @@ export function layoutFor(id: LayoutId, edgeType: Edge['type'] = 'straight', col
       mask: { shape: 'circle', border: { width: 5, color: '#ffffff' }, shadow: true },
       transIn: { type: 'zoomin', duration: 0.3 },
     };
+    case 'top-card': return { transform: box(0.5, 0.21, 0.86, 0.32), mask: card(), transIn: enter };
+    case 'bottom-card': return { transform: box(0.5, 0.76, 0.86, 0.32), mask: card(), transIn: enter };
+    case 'center-card': return { transform: box(0.5, 0.5, 0.8, 0.48), mask: card(), transIn: enter };
+    case 'strip': return { transform: box(0.5, 0.5, 1, 0.3), mask: { shape: 'rect', border: { width: 6, color: '#ffffff' } }, transIn: enter };
+    case 'big-circle': return { transform: box(0.5, 0.3, 0.72, r4(0.72 * aspect)), mask: { shape: 'circle', border: { width: 8, color: '#ffffff' }, shadow: true }, transIn: enter };
+    case 'tilt-card': return { transform: { ...box(0.67, 0.27, 0.56, 0.3), rotation: 7 }, mask: card(), transIn: enter };
+    case 'phone': return { transform: box(0.74, 0.55, 0.44, 0.6), mask: card(48), transIn: enter };
+    case 'two-cards': case 'three-columns': case 'photo-pile': case 'two-circles': return layoutPlan(id, edgeType, color, aspect).broll[0];
     case 'split3': return layoutPlan('split3', edgeType, color, aspect).broll[0];
     case 'grid': return layoutPlan('grid', edgeType, color, aspect).broll[0];
     case 'frame': return { transform: { ...FULL_FRAME, w: 0.84, h: 0.84 }, mask: FRAME_MASK, transIn: { type: 'zoomin', duration: 0.3 } };
   }
 }
+
+function box(x: number, y: number, w: number, h: number): Transform { return { ...FULL_FRAME, x, y, w, h }; }
+function card(radius = 28, width = 5): Mask { return { shape: 'round', radius, border: { width, color: '#ffffff' }, shadow: true }; }
+const enter: Transition = { type: 'zoomin', duration: 0.3 };
 
 const FRAME_MASK: Mask = { shape: 'round', radius: 40, border: { width: 6, color: '#ffffff' }, shadow: true };
 
@@ -266,6 +301,10 @@ export function layoutPlan(id: LayoutId, edgeType: Edge['type'] = 'straight', co
   const edge = (side: Edge['side']): Edge => ({ side, type: edgeType, color, thickness: 8, amplitude: 14, wavelength: 180, ...(edgeType === 'wave' ? { speed: 0.5 } : {}) });
   const third = 1 / 3;
   switch (id) {
+    case 'two-cards': return { broll: [0.27, 0.73].map((x) => ({ transform: box(x, 0.22, 0.42, 0.3), mask: card(), transIn: enter })) };
+    case 'three-columns': return { broll: [1, 3, 5].map((n) => ({ transform: box(r4(n / 6), 0.5, r4(third), 1), mask: { shape: 'rect' as const, border: { width: 4, color: '#000000' } } })) };
+    case 'photo-pile': return { broll: [[0.34, 0.24, -8], [0.66, 0.3, 7]].map(([x, y, rotation]) => ({ transform: { ...box(x, y, 0.52, 0.28), rotation }, mask: card(10, 14), transIn: enter })) };
+    case 'two-circles': return { broll: [0.27, 0.73].map((x) => ({ transform: box(x, 0.2, 0.4, r4(0.4 * aspect)), mask: { shape: 'circle' as const, border: { width: 6, color: '#ffffff' }, shadow: true }, transIn: enter })) };
     case 'split3': return {
       broll: [
         { transform: { ...FULL_FRAME, y: r4(third / 2), h: r4(third) }, mask: { shape: 'rect', edge: edge('bottom') } },
@@ -328,12 +367,16 @@ export const LAYER_TRANSITIONS: { type: TransitionType; label: string }[] = [
   { type: 'slideleft', label: 'Slide in from right' }, { type: 'slideright', label: 'Slide in from left' },
   { type: 'wipeleft', label: 'Wipe from left' }, { type: 'wiperight', label: 'Wipe from right' }, { type: 'wipeup', label: 'Wipe up' },
   { type: 'wipedown', label: 'Wipe down' }, { type: 'circle', label: 'Circle reveal' }, { type: 'open', label: 'Open from centre' }, { type: 'blurin', label: 'Blur to sharp' },
+  { type: 'bouncein', label: 'Bounce' }, { type: 'elastic', label: 'Elastic pop' }, { type: 'spin', label: 'Spin in' }, { type: 'swingin', label: 'Swing in' },
+  { type: 'flip', label: 'Card flip' }, { type: 'dropin', label: 'Drop and squash' }, { type: 'stretch', label: 'Stretch open' }, { type: 'corner', label: 'Fly from corner' },
 ];
 /** The choices shown when applying a layout ('none' = appears at once). */
 export const LAYOUT_ANIMS: { id: TransitionType | 'none'; label: string }[] = [
   { id: 'none', label: 'None' }, { id: 'zoomin', label: 'Zoom' }, { id: 'dissolve', label: 'Fade' }, { id: 'pop', label: 'Pop' },
   { id: 'slideup', label: 'Slide up' }, { id: 'slidedown', label: 'Slide down' }, { id: 'slideleft', label: 'From right' }, { id: 'slideright', label: 'From left' },
   { id: 'wipeleft', label: 'Wipe' }, { id: 'circle', label: 'Circle' }, { id: 'open', label: 'Open' }, { id: 'blurin', label: 'Blur in' },
+  { id: 'bouncein', label: 'Bounce' }, { id: 'elastic', label: 'Elastic' }, { id: 'spin', label: 'Spin' }, { id: 'swingin', label: 'Swing' },
+  { id: 'flip', label: 'Flip' }, { id: 'dropin', label: 'Drop' }, { id: 'stretch', label: 'Stretch' }, { id: 'corner', label: 'Corner' },
 ];
 export const EFFECTS: { type: EffectType; label: string; color?: string }[] = [
   { type: 'lightleak', label: 'Light leak' }, { type: 'grain', label: 'Film grain' }, { type: 'vignette', label: 'Vignette' },

@@ -18,7 +18,8 @@ let fontsLoaded = false;
 export function loadPremiumFonts(): Promise<void> {
   if (fontsPromise) return fontsPromise;
   fontsPromise = (async () => {
-    const r = await fetch('/assets-fonts/manifest.json');
+    // no-cache: a stale list would silently leave newly added fonts out.
+    const r = await fetch('/assets-fonts/manifest.json', { cache: 'no-cache' });
     const list: { family: string; file: string }[] = await r.json();
     // Installed system fonts (Times New Roman, Impact): served by the local backend from their own file.
     const sr = await fetch('/api/fonts/system').catch(() => null);

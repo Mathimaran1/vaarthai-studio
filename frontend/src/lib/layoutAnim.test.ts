@@ -6,7 +6,7 @@ import type { MediaItem, Project } from '../types';
 
 const MOVES: TransitionType[] = ['pop', 'slideup', 'slidedown', 'slideleft', 'slideright', 'blurin'];
 const REVEALS: TransitionType[] = ['wipeleft', 'wiperight', 'wipeup', 'wipedown', 'circle', 'open'];
-const NEW = [...MOVES, ...REVEALS];
+const NEW: TransitionType[] = ['bouncein', 'elastic', 'spin', 'swingin', 'flip', 'dropin', 'stretch', 'corner', ...MOVES, ...REVEALS];
 const W = 1080;
 
 describe('overlay entrance animations', () => {
@@ -15,7 +15,7 @@ describe('overlay entrance animations', () => {
       if (REVEALS.includes(t)) continue;
       const end = layerTransition(t, 1, W, 1), start = layerTransition(t, 0, W, 1);
       expect([end.alpha, end.scale, end.dx, end.dy, end.blur].map((v) => v + 0)).toEqual([1, 1, 0, 0, 0]); // (+ 0 turns -0 into 0)
-      expect(start.alpha < 1 || start.scale < 1 || start.dx !== 0 || start.dy !== 0).toBe(true);
+      expect(start.alpha < 1 || start.scale < 1 || start.dx !== 0 || start.dy !== 0 || start.rot !== 0 || start.sy !== 1).toBe(true);
     }
   });
   it('reveals open from nothing (q = 0) to the whole layer (q = 1), growing as time passes', () => {

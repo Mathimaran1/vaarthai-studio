@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import {
-  cornerPosition, LAYOUT_ANIMS, LAYOUT_SIZE, LAYOUTS, layoutPlan, layoutSize, resizeLayout,
+  cornerPosition, LAYOUT_ANIMS, MOTION_PRESETS, type MotionPreset, LAYOUT_SIZE, LAYOUTS, layoutPlan, layoutSize, resizeLayout,
   type Corner, type Edge, type LayoutId, type MediaLayer, type TransitionType,
 } from '../../../shared/layers.ts';
 import {
-  applySavedLayout, buildLayout, frameAspect, saveLayoutFrom, updateLayer, withEntrance, panelCentres, panelLabels, setPanelLabel } from '../lib/layerOps';
+  applySavedLayout, buildLayout, frameAspect, saveLayoutFrom, updateLayer, withEntrance, withMotion, moveLayout, panelCentres, panelLabels, setPanelLabel } from '../lib/layerOps';
 import { formatShort } from '../lib/time';
 import { useEditor } from '../store/editorStore';
 import { getProject, useProjectStore } from '../store/projectStore';
@@ -47,6 +47,9 @@ const loadAnim = (): Anim => {
   return 'zoomin';
 };
 
+/** Layouts whose icon is drawn from their real placements. */
+const NEWER: LayoutId[] = ['top-card', 'bottom-card', 'center-card', 'strip', 'big-circle', 'tilt-card', 'phone', 'two-cards', 'three-columns', 'photo-pile', 'two-circles'];
+
 function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
   const wave = 'M0 35 Q 7.5 31 15 35 T 30 35 T 45 35 T 60 35';
   const torn = 'M0 35 L6 33 L11 37 L17 34 L24 36 L30 33 L37 37 L43 34 L50 36 L56 33 L60 35';
@@ -72,6 +75,11 @@ function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
       {id === 'gold-wave' && <><rect y="64" width="60" height="42" fill={broll} /><path d={wave} transform="translate(0 29)" fill="none" stroke="#f5b700" strokeWidth="2.5" /></>}
       {id === 'torn' && <><rect width="60" height="42" fill={broll} /><path d={torn} transform="translate(0 7)" fill="none" stroke="#f4efe6" strokeWidth="2.5" /></>}
       {id === 'polaroid' && <rect x="8" y="12" width="44" height="36" rx="2" fill={broll} stroke="#fff" strokeWidth="3" transform="rotate(-4 30 30)" />}
+      {NEWER.includes(id) && layoutPlan(id, 'straight', '#e3191b', 9 / 16).broll.map(({ transform: t, mask }, i) => (
+        mask?.shape === 'circle'
+          ? <circle key={i} cx={t.x * 60} cy={t.y * 106} r={t.w * 30} fill={broll} stroke="#fff" strokeWidth="1.5" />
+          : <rect key={i} x={(t.x - t.w / 2) * 60} y={(t.y - t.h / 2) * 106} width={t.w * 60} height={t.h * 106} rx={mask?.shape === 'round' ? 4 : 0} fill={broll} stroke="#fff" strokeWidth="1.5" transform={`rotate(${t.rotation} ${t.x * 60} ${t.y * 106})`} />
+      ))}
       {id === 'reveal' && <><rect width="60" height="106" fill={broll} /><circle cx="30" cy="80" r="19" fill="#3a3a44" stroke="#fff" strokeWidth="1.5" />{person(30, 74, 0.6)}</>}
     </svg>
   );
@@ -88,6 +96,7 @@ export function LayoutsPanel() {
   const color = EDGE_COLOR;
   const [picking, setPicking] = useState<Picking | null>(null);
   const [anim, setAnimState] = useState<Anim>(loadAnim);
+  const [motion, setMotionState] = useState<MotionPreset | 'none'>('none');
   const [saveName, setSaveName] = useState('');
   const mainClip = mainClipAt(project, ed().time);
   const target = targetMediaLayer(project);
@@ -96,7 +105,7 @@ export function LayoutsPanel() {
 
   const build = (id: LayoutId, media: MediaItem[], tgt?: MediaLayer) => {
     let res: ReturnType<typeof buildLayout> | null = null;
-    update((p) => { res = buildLayout(p, id, { start: ed().time, media, target: tgt, edge, color }); return withEntrance(res.project, res.layerIds, anim); });
+    update((p) => { res = buildLayout(p, id, { start: ed().time, media, target: tgt, edge, color }); return withMotion(withEntrance(res.project, res.layerIds, anim), res.layerIds, motion); });
     const r = res as ReturnType<typeof buildLayout> | null;
     if (r?.layerIds.length) ed().select({ kind: 'layer', id: r.layerIds[r.layerIds.length - 1] });
     if (r?.missingSpeaker) toast('Move the playhead onto the main video: this layout shows the speaker from it.', 'error');
@@ -109,6 +118,13 @@ export function LayoutsPanel() {
     try { localStorage.setItem(ANIM_KEY, a); } catch { /* storage can be blocked */ }
     const cur = targetMediaLayer(getProject()!);
     if (cur?.layout) update((p) => withEntrance(p, [cur.id], a));
+  };
+
+  /** Choose how layouts keep moving. Also changes the selected layout clip. */
+  const setMotion = (m: MotionPreset | 'none') => {
+    setMotionState(m);
+    const cur = targetMediaLayer(getProject()!);
+    if (cur?.layout) update((p) => withMotion(p, [cur.id], m));
   };
 
   const apply = (id: LayoutId) => {
@@ -155,7 +171,7 @@ export function LayoutsPanel() {
   const pickLabel = picking && ('saved' in picking ? myLayouts.find((x) => x.id === picking.saved)?.name ?? 'My layout' : LAYOUTS.find((l) => l.id === picking.id)!.label);
   const sizeLim = target?.layout ? LAYOUT_SIZE[target.layout] : undefined;
   const isPip = target?.layout === 'pip-card' || target?.layout === 'pip-circle';
-  const setTarget = (fn: (l: MediaLayer) => MediaLayer) => target && update((p) => updateLayer(p, target.id, (l) => fn(l as MediaLayer)));
+  const setTarget = (fn: (l: MediaLayer) => MediaLayer) => target && update((p) => updateLayer(p, target.id, (l) => moveLayout(l as MediaLayer, fn)));
 
   return (
     <div className="p-3 flex flex-col gap-4">
@@ -164,6 +180,15 @@ export function LayoutsPanel() {
           {LAYOUT_ANIMS.map((a) => (
             <button key={a.id} type="button" role="radio" aria-checked={anim === a.id} onClick={() => setAnim(a.id)}
               className={`h-8 px-1 rounded-md text-[11px] truncate ${anim === a.id ? 'bg-sel text-mint font-semibold' : 'bg-raised hover:bg-hover text-muted hover:text-ink'}`}>{a.label}</button>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Motion" hint="Keeps the layout moving while it is on screen. Picking one also changes the selected layout clip.">
+        <div role="radiogroup" aria-label="Layout motion" className="grid grid-cols-4 gap-1">
+          {[{ id: 'none' as const, label: 'None' }, ...MOTION_PRESETS].map((m) => (
+            <button key={m.id} type="button" role="radio" aria-checked={motion === m.id} title={m.label} onClick={() => setMotion(m.id)}
+              className={`h-8 px-1 rounded-md text-[11px] truncate ${motion === m.id ? 'bg-sel text-mint font-semibold' : 'bg-raised hover:bg-hover text-muted hover:text-ink'}`}>{m.label}</button>
           ))}
         </div>
       </Section>

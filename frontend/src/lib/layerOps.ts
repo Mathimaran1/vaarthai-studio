@@ -137,7 +137,7 @@ export function toggleKeyframe(l: VisualLayer, prop: Animatable, current: number
 /** Apply a motion preset (replaces keyframes). Remembers the pre-motion transform/keyframes so removeMotion can restore them. */
 export function applyMotion<L extends VisualLayer>(l: L, preset: MotionPreset): L {
   const base = l.motionBase ?? { transform: { ...l.transform }, keyframes: l.keyframes };
-  return { ...l, keyframes: { ...motionKeyframes(preset, l.end - l.start) }, motionBase: { ...base, preset } };
+  return { ...l, keyframes: { ...motionKeyframes(preset, l.end - l.start, base.transform) }, motionBase: { ...base, preset } };
 }
 
 /** Remove the motion: restore the transform/keyframes from before it, or (no record) just clear the keyframes. */
@@ -392,4 +392,19 @@ export function setPanelLabel(p: Project, layerId: string, i: number, word: stri
   const q = addLayer(p, { ...made, end: l.end }, 'text');
   // addLayer moves text out of the way of other text; a panel label belongs in its panel.
   return updateLayer(q, made.id, (x) => ({ ...(x as TextLayer), transform: { ...(x as TextLayer).transform, x: r3(at.x), y: r3(at.y), scale: 0.6 } }));
+}
+
+/** The layer with a motion around its current box ('none' removes it). */
+export function setLayoutMotion<L extends VisualLayer>(l: L, motion: MotionPreset | 'none'): L {
+  const still = l.motionBase ? removeMotion(l) : l;
+  return motion === 'none' ? still : applyMotion(still, motion);
+}
+
+export const withMotion = (p: Project, ids: string[], motion: MotionPreset | 'none'): Project =>
+  ids.reduce((q, id) => updateLayer(q, id, (l) => (l.kind === 'media' ? setLayoutMotion(l, motion) : l)), p);
+
+/** Change a layout clip's box (size, corner) and keep its motion going around the new place. */
+export function moveLayout(l: MediaLayer, fn: (l: MediaLayer) => MediaLayer): MediaLayer {
+  const motion = l.motionBase?.preset;
+  return motion ? applyMotion(fn(removeMotion(l)), motion) : fn(l);
 }

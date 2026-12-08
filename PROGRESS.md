@@ -176,3 +176,7 @@
 - Filters and Transitions have their own tabs under Effects (Effects opens on Filters); filter tiles show the clip's thumbnail; a click with nothing selected changes the clip under the playhead.
 - Every Effects-tab tile (filters, colour, effects, transitions, motion) shows a live preview of the clip (`FxThumb.tsx`, shared compositor); hover plays it.
 - Export speed (5 s 1080x1920): blur 49→25 s, sharpen 54→20 s, Crisp 64→27 s (tighter loops in `shared/pixelFx.ts`). Next step if needed: render frames on several cores.
+- More layouts (11: cards, strip, circles, phone, columns, photo pile), 8 overlay entrances (Bounce, Elastic, Spin, Swing, Flip, Drop, Stretch, Corner) and 8 motions (Float, Pulse, Swing, Drift, Pan up/down, Tilt zoom, Heartbeat). Entrances are overlay/text only. Not committed.
+- Layouts > Motion: pick a motion applied with the layout (or to the selected layout clip); resize / corner keeps it.
+- Captions: 18 animated styles after the user's reference reels (typing, wave, rise, slide, bounce, big-word stacks, selection box, chat bubble); script/drip fonts not added.
+- Fonts added (Special Elite, Unbounded, Caveat, Nosifer, Patrick Hand) and 8 more reel styles; 'Jitter tape' now typewriter font.

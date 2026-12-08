@@ -42,6 +42,12 @@ FONTS = [
     ("VSP Tinos 700", G + "ofl/tinos/Tinos-Bold.ttf", None, False),
     ("VSP Tinos 700i", G + "ofl/tinos/Tinos-BoldItalic.ttf", None, True),
     ("VSP Gelasio 400", G + "ofl/gelasio/Gelasio%5Bwght%5D.ttf", 400, False),
+    # Reel caption packs: typewriter, wide display, handwriting, dripping, marker
+    ("VSP Special Elite 400", G + "apache/specialelite/SpecialElite-Regular.ttf", None, False),
+    ("VSP Unbounded 900", G + "ofl/unbounded/Unbounded%5Bwght%5D.ttf", 900, False),
+    ("VSP Caveat 700", G + "ofl/caveat/Caveat%5Bwght%5D.ttf", 700, False),
+    ("VSP Nosifer 400", G + "ofl/nosifer/Nosifer-Regular.ttf", None, False),
+    ("VSP Patrick Hand 400", G + "ofl/patrickhand/PatrickHand-Regular.ttf", None, False),
     ("VSP Noto Sans Tamil 700", G + "ofl/notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf", 700, False),
 ]
 
