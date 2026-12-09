@@ -25,8 +25,8 @@ describe('SliderField', () => {
 });
 
 describe('every slider has a number box', () => {
-  // Timeline zoom is a view control (log-like, no meaningful unit), so it stays a bare slider.
-  const EXCEPTIONS = ['Timeline.tsx'];
+  // Timeline zoom and the monitor's seek bar are view controls (the time is shown as a clock), so they stay bare.
+  const EXCEPTIONS = ['Timeline.tsx', 'Player.tsx'];
   const sources = import.meta.glob<string>('../**/*.tsx', { query: '?raw', import: 'default', eager: true });
 
   it('has no bare type="range" outside SliderField without an adjacent NumberField', () => {
@@ -37,7 +37,7 @@ describe('every slider has a number box', () => {
       if (['SliderField.tsx', ...EXCEPTIONS].some((x) => rel === x || path.endsWith(`/${x}`))) continue;
       const lines = src.split('\n');
       lines.forEach((l, i) => {
-        if (/type=["']range["']/.test(l) && !lines.slice(i, i + 5).some((x) => x.includes('<NumberField'))) bare.push(`${rel}:${i + 1}`);
+        if (/type=["']range["']/.test(l) && !lines.slice(i, i + 5).some((x) => x.includes('<NumberField') || x.includes('<Scrub'))) bare.push(`${rel}:${i + 1}`);
       });
     }
     expect(bare).toEqual([]);

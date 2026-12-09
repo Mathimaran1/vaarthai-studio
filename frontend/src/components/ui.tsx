@@ -307,7 +307,7 @@ export function DangerButton({ children, onClick, className = '' }: { children: 
 
 export const swatchStyle = (hex: string, on: boolean) => ({
   background: hex,
-  border: on ? '3px solid #3ee0b5' : '1px solid #3a3a42',
+  border: on ? '3px solid #4b9cf5' : '1px solid #3a3a42',
 });
 
 /** Scales its content down to FIT (contain) inside the parent box, with `pad` px padding. Never crops, never upscales. */

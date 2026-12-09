@@ -46,31 +46,45 @@ export function frameAt(base: Partial<ClipFrame> | null | undefined, ranges: Fra
   if (w >= 1) return r.frame;
   const a = normFrame(base);
   const b = normFrame(r.frame);
-  const mix = (k: keyof ClipFrame) => a[k] + (b[k] - a[k]) * w;
-  return { scale: mix('scale'), panX: mix('panX'), panY: mix('panY'), x: mix('x'), y: mix('y') };
+  const mix = (k: keyof BaseFrame) => a[k] + (b[k] - a[k]) * w;
+  const out: ClipFrame = { scale: mix('scale'), panX: mix('panX'), panY: mix('panY'), x: mix('x'), y: mix('y') };
+  for (const [k, , , d] of EXTRA) if (a[k] !== undefined || b[k] !== undefined) out[k] = (a[k] ?? d) + ((b[k] ?? d) - (a[k] ?? d)) * w;
+  return out;
 }
 /**
  * Framing of a main-track clip: zoom (1–3) around the centre, pan inside the
  * overflow (-1..1, same maths as media layers), then offset of the whole
  * picture in frame units (-0.5..0.5). No frame = plain fit.
  */
-export type ClipFrame = { scale: number; panX: number; panY: number; x?: number; y?: number };
+export type ClipFrame = {
+  scale: number; panX: number; panY: number; x?: number; y?: number;
+  /** Degrees around the picture centre, 0–1 see-through, and the share cut off each edge. Missing = none. */
+  rotation?: number; opacity?: number; cropL?: number; cropT?: number; cropR?: number; cropB?: number;
+};
+type BaseFrame = Required<Pick<ClipFrame, 'scale' | 'panX' | 'panY' | 'x' | 'y'>>;
+/** The extra fields and their neutral values; stored only when changed. */
+const EXTRA = [['rotation', -180, 180, 0], ['opacity', 0, 1, 1], ['cropL', 0, 0.9, 0], ['cropT', 0, 0.9, 0], ['cropR', 0, 0.9, 0], ['cropB', 0, 0.9, 0]] as const;
 const clampN = (v: unknown, lo: number, hi: number, d: number) => {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : d;
   return Math.min(hi, Math.max(lo, n));
 };
 /** Clamped frame values (defaults for missing fields). */
-export function normFrame(f?: Partial<ClipFrame> | null): Required<ClipFrame> {
-  return {
+export function normFrame(f?: Partial<ClipFrame> | null): BaseFrame & ClipFrame {
+  const out: BaseFrame & ClipFrame = {
     scale: clampN(f?.scale, 1, 4, 1), panX: clampN(f?.panX, -1, 1, 0), panY: clampN(f?.panY, -1, 1, 0),
     x: clampN(f?.x, -0.5, 0.5, 0), y: clampN(f?.y, -0.5, 0.5, 0),
   };
+  for (const [k, lo, hi, d] of EXTRA) {
+    const v = clampN(f?.[k], lo, hi, d);
+    if (Math.abs(v - d) > 1e-3) out[k] = v;
+  }
+  return out;
 }
 /** True when the frame changes the picture (anything but 100 % / centred). */
 export function frameActive(f?: Partial<ClipFrame> | null): boolean {
   if (!f) return false;
   const n = normFrame(f);
-  return Math.abs(n.scale - 1) > 1e-3 || [n.panX, n.panY, n.x, n.y].some((v) => Math.abs(v) > 1e-3);
+  return EXTRA.some(([k]) => n[k] !== undefined) || Math.abs(n.scale - 1) > 1e-3 || [n.panX, n.panY, n.x, n.y].some((v) => Math.abs(v) > 1e-3);
 }
 /** How far the framed picture overflows the frame on each side (fractions of W / H). */
 export function frameOverflow(iw: number, ih: number, W: number, H: number, f?: Partial<ClipFrame> | null) {
@@ -167,7 +181,22 @@ function drawContain(ctx: Ctx, img: CanvasImageSource, iw: number, ih: number, W
   ctx.save();
   if (o.alpha != null) ctx.globalAlpha *= o.alpha;
   if (o.filter && o.filter !== 'none') ctx.filter = o.filter;
-  ctx.drawImage(img, r.x + (o.dx ?? 0), r.y + (o.dy ?? 0), r.w, r.h);
+  const x = r.x + (o.dx ?? 0);
+  const y = r.y + (o.dy ?? 0);
+  const n = normFrame(frame);
+  if (n.opacity !== undefined) ctx.globalAlpha *= n.opacity;
+  if (n.rotation) {
+    ctx.translate(x + r.w / 2, y + r.h / 2);
+    ctx.rotate((n.rotation * Math.PI) / 180);
+    ctx.translate(-(x + r.w / 2), -(y + r.h / 2));
+  }
+  const [l, t, rt, b] = [n.cropL ?? 0, n.cropT ?? 0, n.cropR ?? 0, n.cropB ?? 0];
+  if (l || t || rt || b) {
+    ctx.beginPath();
+    ctx.rect(x + l * r.w, y + t * r.h, Math.max(0, 1 - l - rt) * r.w, Math.max(0, 1 - t - b) * r.h);
+    ctx.clip();
+  }
+  ctx.drawImage(img, x, y, r.w, r.h);
   ctx.restore();
 }
 
@@ -293,7 +322,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
     o.drawImage(img, -dw / 2 + ox + dx, -dh / 2 + oy, dw, dh);
     o.restore();
   };
-  content(effectFilter(l.effects, (a.blur + tr.blur) * k));
+  content(effectFilter(l.effects, (a.blur + tr.blur) * k, k));
 
   // 2. Chroma key on the straight-alpha pixels (before effects that add light).
   const grade = hasGrade(l.effects);
@@ -449,7 +478,7 @@ function drawAdjustLayer(ctx: Ctx, l: AdjustLayer, t: number, W: number, H: numb
   const a = animatedProps(l, t);
   const alpha = Math.max(0, Math.min(1, a.opacity)) * transitionState(l, t, W).alpha;
   if (alpha <= 0) return;
-  const filter = effectFilter(l.effects, a.blur * (W / 1080));
+  const filter = effectFilter(l.effects, a.blur * (W / 1080), W / 1080);
   const grade = hasGrade(l.effects);
   const needsCopy = grade || filter !== 'none' || l.effects?.some((e) => e.type === 'glow' || e.type === 'motionblur');
   let snap: CanvasLike | null = null;

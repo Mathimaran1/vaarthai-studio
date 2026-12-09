@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  EFFECTS, GRADE_EFFECTS, newEffect, type Effect, MOTION_PRESETS, TRANSITIONS,
+  EFFECTS, newEffect, type Effect, MOTION_PRESETS, TRANSITIONS,
   type EffectType, type MediaLayer, type TemplateId, type TransitionType,
 } from '../../../shared/layers.ts';
 import FxThumb, { sampleEffect } from './FxThumb';
@@ -206,7 +206,7 @@ function toggleTile(target: FxTarget | null, what: 'transition' | 'effect' | 'mo
   else apply();
 }
 
-async function importLut(file: File) {
+export async function importLut(file: File) {
   try {
     const lut = parseCube(await file.text(), file.name.replace(/\.cube$/i, ''));
     applyEffect('lut', { lut });
@@ -218,7 +218,18 @@ async function importLut(file: File) {
 const thumbTile = (active: boolean) => `relative flex flex-col gap-1 p-1 rounded-md bg-raised text-[11px] leading-tight text-ink text-center ring-1 ${active ? 'ring-mint' : 'ring-line2 hover:ring-mint'}`;
 const thumbName = 'truncate w-full';
 
-export function EffectsPanel({ view }: { view: 'filters' | 'transitions' | 'effects' }) {
+/** Effect categories of the browser sidebar (id, heading, effect types). */
+export const FX_CATEGORIES: { id: string; label: string; types?: EffectType[] }[] = [
+  { id: 'blur', label: 'Blur & sharpen', types: ['softblur', 'motionblur', 'sharpen'] },
+  { id: 'light', label: 'Lights & glows', types: ['glow', 'lightleak', 'vignette', 'flash'] },
+  { id: 'stylize', label: 'Stylize', types: ['grain', 'mosaic', 'rgbsplit', 'tunnel', 'shake', 'tint', 'bw'] },
+  { id: 'correct', label: 'Colour correction', types: ['warm', 'cool', 'vivid', 'moody', 'faded', 'cinema', 'brighten', 'contrast', 'saturate', 'temperature', 'curves'] },
+  { id: 'filters', label: 'Colour filters' },
+  { id: 'transitions', label: 'Transitions' },
+  { id: 'motion', label: 'Motion' },
+];
+
+export function EffectsPanel({ cat, query = '' }: { cat: string; query?: string }) {
   const project = useProjectStore((s) => s.project)!;
   const selection = useEditor((s) => s.selection);
   const sel = targetOf(selection, project);
@@ -236,24 +247,33 @@ export function EffectsPanel({ view }: { view: 'filters' | 'transitions' | 'effe
   const aimClip = aim?.kind === 'clip' ? project.videoTrack.find((c) => c.id === aim.id) : clip;
   const thumb = project.media.find((m) => m.id === aimClip?.mediaId)?.thumbUrl;
   const on = (what: 'transition' | 'effect' | 'motion', type: string) => appliedKeysFor(project, what === 'motion' ? motionT : sel, what, type).length > 0;
+  const q = query.trim().toLowerCase();
+  const hit = (label: string) => !q || label.toLowerCase().includes(q);
+  const shown = (id: string) => cat === 'all' || cat === id;
+  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2';
   return (
     <div className="p-3 flex flex-col gap-4">
-      {view === 'effects' && <p className="m-0 text-[11px] text-muted rounded-md bg-raised px-2 py-1.5" role="status">
-        {sel ? <>Selected: <span className="text-ink">{shortName(targetName(project, sel))}</span> — {count} applied (see Properties). Click an applied tile to remove it.</> : 'Select a clip or overlay first.'}
-      </p>}
-      {view === 'transitions' && <Section title="Transitions" hint="Drag onto a cut on the main track or onto the start/end of an overlay. Or click: adds to the cut nearest the playhead.">
-        <div className="grid grid-cols-3 gap-2">
-          {TRANSITIONS.map((t) => (
-            <button key={t.type} type="button" draggable aria-pressed={on('transition', t.type)} onDragStart={(e) => e.dataTransfer.setData(TRANSITION_DND, t.type)}
-              onClick={() => toggleTile(sel, 'transition', t.type, t.label, () => applyTransition(t.type))} className={thumbTile(on('transition', t.type))}>
-              {on('transition', t.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ transition: t.type }} /><span className={thumbName}>{t.label}</span>
-            </button>
-          ))}
-        </div>
-      </Section>}
-      {view === 'filters' && <><Section title="Colour filters" hint="One click on the selected clip or overlay. Click again to remove; set the strength in Properties.">
-        <div className="grid grid-cols-3 gap-2">
-          {FILTERS.map((f) => {
+      <p className="m-0 text-[11px] text-muted truncate" role="status">
+        {sel ? <>Selected: <span className="text-ink">{shortName(targetName(project, sel))}</span> — {count} applied. Click an applied tile to remove it.</> : 'Select a clip or overlay, or the one under the playhead is used.'}
+      </p>
+      {FX_CATEGORIES.filter((c) => c.types && shown(c.id)).map((c) => {
+        const items = EFFECTS.filter((f) => c.types!.includes(f.type) && hit(f.label));
+        return items.length ? (
+          <Section key={c.id} title={c.label} hint="Drag onto a clip or overlay, or click to add to the selection.">
+            <div className={grid}>
+              {items.map((f) => (
+                <button key={f.type} type="button" draggable aria-pressed={on('effect', f.type)} onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)}
+                  onClick={() => toggleTile(sel, 'effect', f.type, f.label, () => applyEffect(f.type))} className={thumbTile(on('effect', f.type))}>
+                  {on('effect', f.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: sampleEffect(f.type) }} /><span className={thumbName}>{f.label}</span>
+                </button>
+              ))}
+            </div>
+          </Section>
+        ) : null;
+      })}
+      {shown('filters') && <Section title="Colour filters" hint="One click on the selected clip or overlay. Click again to remove; set the strength in Properties.">
+        <div className={grid}>
+          {FILTERS.filter((f) => hit(f.label)).map((f) => {
             const active = effectsOn(aim).some((e) => e.type === 'filter' && e.look === f.id);
             return (
               <button key={f.id} type="button" aria-pressed={active} className={thumbTile(active)}
@@ -269,50 +289,32 @@ export function EffectsPanel({ view }: { view: 'filters' | 'transitions' | 'effe
             <button type="button" className="btn-soft h-8 px-2 text-xs" aria-label={`Delete ${m.name}`} onClick={() => useSettings.getState().deleteMyFilter(m.name)}>×</button>
           </div>
         ))}
-      </Section>
-      <Section title="Filters & colour" hint="Change the look of the selected clip or overlay (adjust the strength in Properties). For the whole video, add an adjustment layer below.">
-        <div className="grid grid-cols-3 gap-2">
-          {EFFECTS.filter((f) => GRADE_EFFECTS.includes(f.type) && f.type !== 'lut' && f.type !== 'filter').map((f) => (
-            <button key={f.type} type="button" draggable aria-pressed={on('effect', f.type)} onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)}
-              onClick={() => toggleTile(sel, 'effect', f.type, f.label, () => applyEffect(f.type))} className={thumbTile(on('effect', f.type))}>
-              {on('effect', f.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: sampleEffect(f.type) }} /><span className={thumbName}>{f.label}</span>
+      </Section>}
+      {shown('transitions') && <Section title="Transitions" hint="Drag onto a cut on the main track or onto the start/end of an overlay. Or click: adds to the cut nearest the playhead.">
+        <div className={grid}>
+          {TRANSITIONS.filter((t) => hit(t.label)).map((t) => (
+            <button key={t.type} type="button" draggable aria-pressed={on('transition', t.type)} onDragStart={(e) => e.dataTransfer.setData(TRANSITION_DND, t.type)}
+              onClick={() => toggleTile(sel, 'transition', t.type, t.label, () => applyTransition(t.type))} className={thumbTile(on('transition', t.type))}>
+              {on('transition', t.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ transition: t.type }} /><span className={thumbName}>{t.label}</span>
             </button>
           ))}
         </div>
-        <label className={`btn-soft h-8 text-xs cursor-pointer ${aim ? '' : 'opacity-40 pointer-events-none'}`}>
-          <Icons.Plus size={12} />Import LUT (.cube)
-          <input type="file" accept=".cube" className="sr-only" disabled={!aim} onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void importLut(file);
-          }} />
-        </label>
-      </Section></>}
-      {view === 'effects' && <><Section title="Effects" hint="Drag onto a clip or overlay, or click to add to the selection. For a whole section, add an adjustment layer.">
-        <div className="grid grid-cols-3 gap-2">
-          {EFFECTS.filter((f) => !GRADE_EFFECTS.includes(f.type)).map((f) => (
-            <button key={f.type} type="button" draggable aria-pressed={on('effect', f.type)} onDragStart={(e) => e.dataTransfer.setData(EFFECT_DND, f.type)}
-              onClick={() => toggleTile(sel, 'effect', f.type, f.label, () => applyEffect(f.type))} className={thumbTile(on('effect', f.type))}>
-              {on('effect', f.type) && <AppliedBadge />}<FxThumb src={thumb} show={{ effect: sampleEffect(f.type) }} /><span className={thumbName}>{f.label}</span>
-            </button>
-          ))}
-        </div>
-        <button type="button" className="btn-soft h-8 text-xs" onClick={() => {
-          const l = newAdjustLayer(ed().time, 3);
-          update((p) => addLayer(p, l, 'overlay'));
-          ed().select({ kind: 'layer', id: l.id });
-        }}><Icons.Plus size={12} />Add adjustment layer (3 s)</button>
-      </Section>
-      <Section title="Motion" hint={target ? 'Moves/zooms the item. Remove it in Properties if it goes off place.' : 'Select a photo or video overlay to animate it.'}>
-        <div className="grid grid-cols-3 gap-2">
-          {MOTION_PRESETS.map((m) => (
+      </Section>}
+      {shown('motion') && <Section title="Motion" hint={target ? 'Moves/zooms the item. Remove it in Properties if it goes off place.' : 'Select a photo or video overlay to animate it.'}>
+        <div className={grid}>
+          {MOTION_PRESETS.filter((m) => hit(m.label)).map((m) => (
             <button key={m.id} type="button" disabled={!target} aria-pressed={on('motion', m.id)} className={`${thumbTile(on('motion', m.id))} disabled:opacity-40`}
               onClick={() => target && toggleTile(motionT, 'motion', m.id, m.label, () => update((p) => ({ ...p, layers: (p.layers ?? []).map((x) => (x.id === target.id ? applyMotion(x as MediaLayer, m.id) : x)) })))}>
               {on('motion', m.id) && <AppliedBadge />}<FxThumb src={thumb} show={{ motion: m.id }} /><span className={thumbName}>{m.label}</span>
             </button>
           ))}
         </div>
-      </Section></>}
+      </Section>}
+      {shown('all') && <button type="button" className="btn-soft h-8 text-xs" onClick={() => {
+        const l = newAdjustLayer(ed().time, 3);
+        update((p) => addLayer(p, l, 'overlay'));
+        ed().select({ kind: 'layer', id: l.id });
+      }}><Icons.Plus size={12} />Add adjustment layer (3 s)</button>}
     </div>
   );
 }

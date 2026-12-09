@@ -3,11 +3,11 @@
 // Compact mode (short windows): 44px tall, Find & replace becomes an icon button.
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useEditor } from '../store/editorStore';
 import { useProjectStore } from '../store/projectStore';
 import { hhmm } from '../lib/time';
-import { useViewport } from '../lib/useViewport';
-import { Icons, Logo } from './ui';
+import { Icons } from './ui';
 
 function ProjectName() {
   const name = useProjectStore((s) => s.project?.name ?? '');
@@ -36,30 +36,29 @@ function ProjectName() {
 
 export default function TopBar() {
   const savedAt = useEditor((s) => s.savedAt);
+  const modal = useEditor((s) => s.modal);
   const set = useEditor((s) => s.set);
-  const { compact } = useViewport();
   const icon = 'btn-icon w-8 h-8 shrink-0';
+  const tab = (on: boolean) => `h-10 px-3 text-[13px] border-b-2 rounded-none ${on ? 'border-ink text-ink font-semibold' : 'border-transparent text-muted hover:text-ink'}`;
 
   return (
-    <header className={`${compact ? 'h-11' : 'h-14'} shrink-0 flex items-center gap-2 px-3 bg-bar border-b border-line`}>
-      <Logo />
-      <span className="text-faint">/</span>
-      <div className="flex-1 min-w-0 flex items-center gap-2">
+    <header className="h-10 shrink-0 grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 px-2 bg-bar border-b border-line">
+      <nav aria-label="Workspace" className="flex items-center">
+        <Link to="/" aria-label="All projects" title="All projects" className={`${icon} no-underline`}>⌂</Link>
+        <button type="button" className={tab(false)} onClick={() => set({ panel: 'media', mediaView: 'import' })}>Import</button>
+        <button type="button" aria-current={modal !== 'export' ? 'page' : undefined} className={tab(modal !== 'export')}>Edit</button>
+        <button type="button" title="Export (Ctrl+E)" className={tab(modal === 'export')} onClick={() => set({ modal: 'export' })}>Export</button>
+      </nav>
+      <div className="min-w-0 flex items-center justify-center gap-2">
         <ProjectName />
         <span className="flex items-center gap-1 text-muted text-xs whitespace-nowrap shrink-0" aria-live="polite">
-          <Icons.Check size={13} strokeWidth={2.4} className="text-mint" />
-          {savedAt ? `Saved · ${hhmm(savedAt)}` : 'Not saved yet'}
+          {savedAt ? `Saved · ${hhmm(savedAt)}` : 'Edited'}
         </span>
       </div>
-      {compact ? (
+      <div className="flex items-center justify-end gap-1">
         <button type="button" aria-label="Find & replace" title="Find & replace (Ctrl+F)" onClick={() => set({ modal: 'find' })} className={icon}><Icons.Search size={16} /></button>
-      ) : (
-        <button type="button" title="Find & replace (Ctrl+F)" onClick={() => set({ modal: 'find' })} className="btn-secondary h-8 px-3 text-[13px] shrink-0"><Icons.Search size={15} />Find &amp; replace</button>
-      )}
-      <button type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => set({ modal: 'keys' })} className={icon}><Icons.Keyboard size={17} strokeWidth={1.8} /></button>
-      <button type="button" onClick={() => set({ modal: 'export' })} title="Export (Ctrl+E)" className="btn-primary h-8 px-4 ml-1 text-[13px] shrink-0">
-        <Icons.Download strokeWidth={2.2} size={15} />Export
-      </button>
+        <button type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts" onClick={() => set({ modal: 'keys' })} className={icon}><Icons.Keyboard size={17} strokeWidth={1.8} /></button>
+      </div>
     </header>
   );
 }

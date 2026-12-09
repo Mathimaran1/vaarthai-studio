@@ -323,3 +323,52 @@ export function addImportedMedia(res: { jobId: string; kind: MediaItem['kind']; 
 export function mediaById(p: Project, id: string) {
   return p.media.find((m) => m.id === id);
 }
+
+// ---- Copy / paste / duplicate (captions and overlays) ----
+let clipboard: { kind: 'caption'; item: Caption } | { kind: 'layer'; item: Layer } | null = null;
+
+/** Ctrl+C: remember the selected caption or overlay. Returns false when there is nothing to copy. */
+export function copySelected(): boolean {
+  const p = getProject();
+  const sel = ed().selection;
+  if (!p || !sel) return false;
+  if (sel.kind === 'caption') {
+    const c = p.captions.find((x) => x.id === sel.id);
+    if (c) clipboard = { kind: 'caption', item: structuredClone(c) };
+  } else if (sel.kind === 'layer') {
+    const l = (p.layers ?? []).find((x) => x.id === sel.id);
+    if (l) clipboard = { kind: 'layer', item: structuredClone(l) };
+  } else return false;
+  return !!clipboard;
+}
+
+/** Ctrl+V: put the copy at the playhead (captions go to the next free spot if it is taken). */
+export function pasteAtPlayhead(at = ed().time): boolean {
+  if (!clipboard || !getProject()) return false;
+  if (clipboard.kind === 'caption') {
+    const src = clipboard.item;
+    const len = src.end - src.start;
+    const copy = structuredClone(src);
+    copy.id = uid('c');
+    copy.start = at;
+    copy.end = at + len;
+    update((p) => ({ ...p, captions: sortCaptions([...p.captions, copy]) }));
+    ed().select({ kind: 'caption', id: copy.id });
+  } else {
+    const copy = structuredClone(clipboard.item);
+    const len = copy.end - copy.start;
+    copy.id = uid('l');
+    copy.start = at;
+    copy.end = at + len;
+    update((p) => ({ ...p, layers: [...(p.layers ?? []), copy] }));
+    ed().select({ kind: 'layer', id: copy.id });
+  }
+  return true;
+}
+
+/** Ctrl+D: copy the selection and paste it right after the original. */
+export function duplicateSelected(): boolean {
+  const had = clipboard;
+  if (!copySelected() || !clipboard) { clipboard = had; return false; }
+  return pasteAtPlayhead(clipboard.item.end);
+}

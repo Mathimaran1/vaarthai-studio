@@ -70,9 +70,9 @@ export function LayerProps({ id }: { id: string }) {
         {layer.kind !== 'sfx' && <AppliedFx target={{ kind: 'layer', id }} />}
         {layer.kind !== 'sfx' && (
           <>
-            {layer.kind !== 'adjust' && <Section id="layer.transform" title="Position & size"><TransformFields layer={layer} time={time} /></Section>}
+            {layer.kind !== 'adjust' && <Section id="layer.transform" title="Position & size" help="Move, scale and rotate this item. You can also drag it on the video."><TransformFields layer={layer} time={time} /></Section>}
             {layer.kind === 'media' && <MediaFields layer={layer} />}
-            <Section id="layer.effects" title="Effects"><EffectsFields effects={layer.effects ?? []} onChange={(effects) => updateLayer(id, (l) => ({ ...(l as VisualLayer), effects }))} /></Section>
+            <Section id="layer.effects" title="Effects" help="Effects applied to this item. Add more from the Effects tab."><EffectsFields effects={layer.effects ?? []} onChange={(effects) => updateLayer(id, (l) => ({ ...(l as VisualLayer), effects }))} /></Section>
             <Section id="layer.transitions" title="Transitions">
               <TransitionPick label="In" value={layer.transIn} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transIn: t }))} />
               <TransitionPick label="Out" value={layer.transOut} onChange={(t) => updateLayer(id, (l) => ({ ...(l as VisualLayer), transOut: t }))} />
@@ -183,7 +183,7 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
 
   return (
     <>
-      <Section id="layer.mask" title="Mask">
+      <Section id="layer.mask" title="Mask" help="Shows only part of this item, in a shape you choose.">
       <Row label="Shape">
         <select aria-label="Mask shape" className={fieldCls} value={shapeValue} onChange={(e) => {
           const v = e.target.value;
@@ -220,7 +220,7 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="w-4 h-4" checked={!!mask?.invert} onChange={(e) => setMask({ invert: e.target.checked })} />Invert mask</label>
       </Section>
 
-      <Section id="layer.border" title="Border & shadow">
+      <Section id="layer.border" title="Border & shadow" help="Adds an outline and a soft shadow around this item.">
       <Row label="Border">
         <Slider label="Border width" value={mask?.border?.width ?? 0} min={0} max={24} step={1} unit="px" onChange={(v) => setMask({ border: { color: mask?.border?.color ?? '#ffffff', width: v } })} />
         <input type="color" aria-label="Border colour" value={mask?.border?.color ?? '#ffffff'} onChange={(e) => setMask({ border: { width: mask?.border?.width || 6, color: e.target.value } })} className="w-9 h-7 rounded bg-transparent shrink-0" />
@@ -239,7 +239,7 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
       )}
       </Section>
 
-      <Section id="layer.chroma" title="Chroma key">
+      <Section id="layer.chroma" title="Chroma key" help="Removes one colour, like a green screen, so what is behind shows through.">
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" className="w-4 h-4" checked={!!chroma?.on} onChange={(e) => setChroma({ on: e.target.checked })} />Remove a green / blue screen</label>
       {chroma?.on && (
         <>
@@ -258,7 +258,7 @@ function MediaFields({ layer }: { layer: MediaLayer }) {
 
       {m?.kind === 'image' && <RemoveBackground layer={layer} />}
 
-      <Section id="layer.layout" title="Layout">
+      <Section id="layer.layout" title="Layout" help="Snaps this item into a ready-made place on the screen.">
       <select aria-label="Layout" className={fieldCls} value="" onChange={(e) => e.target.value && setL((l) => applyLayout(l, e.target.value as never, edge?.type ?? 'straight', edge?.color ?? '#e3191b'))}>
         <option value="">Apply a layout…</option>
         {LAYOUTS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}

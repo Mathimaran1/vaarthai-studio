@@ -21,7 +21,7 @@ def resolve_video_clips(clips: list[Clip]) -> list[dict]:
         if dur <= 0.01:
             continue
         out.append({"path": path, "kind": meta["kind"], "hasAudio": meta.get("hasAudio", False),
-                    "in": c.in_, "out": c.out, "trackStart": c.trackStart, "speed": c.speed or 1.0,
+                    "in": c.in_, "out": c.out, "trackStart": c.trackStart, "speed": c.speed or 1.0, "volume": c.volume,
                     "mediaId": c.mediaId, "width": meta.get("width"), "height": meta.get("height")})
     return out
 

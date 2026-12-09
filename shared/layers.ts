@@ -34,7 +34,7 @@ export type Chroma = { on: boolean; color: string; strength: number; softness: n
 export const DEFAULT_CHROMA: Chroma = { on: true, color: '#00ff00', strength: 0.4, softness: 0.3, spill: 0.6 };
 
 export type EffectType = 'lightleak' | 'grain' | 'vignette' | 'motionblur' | 'tunnel' | 'glow' | 'tint' | 'bw'
-  | 'warm' | 'cool' | 'vivid' | 'moody' | 'faded' | 'cinema' | 'brighten' | 'contrast' | 'saturate'
+  | 'warm' | 'cool' | 'vivid' | 'moody' | 'faded' | 'cinema' | 'brighten' | 'contrast' | 'saturate' | 'dim' | 'outline'
   | 'temperature' | 'curves' | 'lut' | 'adjust' | 'filter'
   | 'sharpen' | 'softblur' | 'rgbsplit' | 'mosaic' | 'flash' | 'shake'; // from 'warm' on: colour grades (amount = strength; temperature: 0.5 = unchanged)
 export type Effect = { type: EffectType; amount: number; color?: string; curves?: import('./grade.ts').Curves; lut?: import('./grade.ts').Lut; adjust?: import('./filters.ts').Adjust; look?: string };

@@ -265,6 +265,12 @@ def build_timeline_audio(clips: list[dict], dst: Path, job: Optional[Job] = None
     return total
 
 
+def gain_filter(clip: dict) -> str:
+    """',volume=…' for a main clip whose sound level was changed; '' at 100 %."""
+    v = clip.get("volume")
+    return "" if v is None or abs(v - 1) < 1e-3 else f",volume={max(0.0, float(v)):.3f}"
+
+
 def atempo_chain(speed: float) -> str:
     """',atempo=…' filters for any speed 0.25–4 (each atempo step must be 0.5–2). Keeps pitch."""
     speed = max(0.25, min(4.0, speed or 1.0))
@@ -545,7 +551,7 @@ def render_export(
         if c["kind"] == "video" and c.get("hasAudio") and not mute_video:
             filters.append(
                 f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration={dur:.3f},"
-                f"asetpts=PTS-STARTPTS,apad=whole_dur={dur:.3f}[a{i}]"
+                f"asetpts=PTS-STARTPTS{gain_filter(c)},apad=whole_dur={dur:.3f}[a{i}]"
             )
         else:
             filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[a{i}]")
@@ -694,7 +700,7 @@ def render_composite(
         if a.get("path"):
             args += ["-ss", f"{a['in']:.3f}", "-t", f"{span:.3f}", "-i", str(a["path"])]
             filters.append(f"[{idx}:a]aformat=sample_rates=48000:channel_layouts=stereo,atrim=duration={span:.3f},"
-                           f"asetpts=PTS-STARTPTS{atempo_chain(speed)},apad=whole_dur={dur:.3f}[m{i}]")
+                           f"asetpts=PTS-STARTPTS{atempo_chain(speed)}{gain_filter(a)},apad=whole_dur={dur:.3f}[m{i}]")
             idx += 1
         else:
             filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[m{i}]")

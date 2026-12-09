@@ -246,13 +246,10 @@ export default function Player() {
         <SfxPlayers />
       </div>
 
-      <div className="h-10 shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 border-t border-line text-xs">
-        <span className="tabular-nums whitespace-nowrap overflow-hidden"><span className="text-mint">{formatClock(time)}</span><span className="text-faint"> / {formatClock(duration)}</span></span>
-        <button type="button" aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)" onClick={togglePlay}
-          className="btn-icon w-8 h-8 rounded-full">
-          {playing ? <Icons.Pause size={18} /> : <Icons.Play size={18} />}
-        </button>
-        <div className="flex items-center justify-end gap-1.5">
+      <div className="shrink-0 border-t border-line text-xs bg-panel">
+        <div className="min-h-9 flex flex-wrap items-center gap-1.5 px-2 py-1">
+          <span className="tabular-nums whitespace-nowrap"><span className="text-mint text-[13px]">{formatClock(time)}</span><span className="text-faint"> / {formatClock(duration)}</span></span>
+          <span className="flex-1" />
           <label className="sr-only" htmlFor="ratio-select">Ratio</label>
           <select id="ratio-select" value={project.ratio} title="Ratio" onChange={(e) => {
             const ratio = e.target.value as Ratio;
@@ -274,6 +271,17 @@ export default function Player() {
             className="btn-icon w-8 h-8">
             {fullscreen ? <Icons.Shrink size={15} /> : <Icons.Expand size={15} />}
           </button>
+        </div>
+        <input type="range" aria-label="Scrub through the video" min={0} max={Math.max(0.1, duration)} step={0.01} value={Math.min(time, duration)}
+          onChange={(e) => seek(Number(e.target.value))} className="grade-range plain block mx-2 w-[calc(100%-16px)]" />
+        <div className="h-10 flex items-center justify-center gap-1">
+          <button type="button" aria-label="Go to start" title="Go to start" onClick={() => seek(0)} className="btn-icon w-8 h-8">⏮</button>
+          <button type="button" aria-label="Back one frame" title="Back one frame (←)" onClick={() => seek(time - 1 / 30)} className="btn-icon w-8 h-8">◀❘</button>
+          <button type="button" aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)" onClick={togglePlay} className="btn-icon w-9 h-9 rounded-full">
+            {playing ? <Icons.Pause size={18} /> : <Icons.Play size={18} />}
+          </button>
+          <button type="button" aria-label="Forward one frame" title="Forward one frame (→)" onClick={() => seek(Math.min(duration, time + 1 / 30))} className="btn-icon w-8 h-8">❘▶</button>
+          <button type="button" aria-label="Go to end" title="Go to end" onClick={() => seek(duration)} className="btn-icon w-8 h-8">⏭</button>
         </div>
       </div>
     </div>

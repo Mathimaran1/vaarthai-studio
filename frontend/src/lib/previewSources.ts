@@ -58,6 +58,7 @@ export class SourcePool {
       el.removeAttribute('src');
       el.load();
       this.videos.delete(k);
+      this.held.delete(k);
     }
     const mainMuted = !!p.tracks?.video?.muted;
     for (const n of need) {
@@ -85,7 +86,7 @@ export class SourcePool {
         const c = p.videoTrack.find((x) => `clip:${x.id}` === n.key);
         if (c) {
           speed = c.speed || 1;
-          volume = mainMuted ? 0 : 1;
+          volume = mainMuted ? 0 : (c.volume ?? 1);
           live = t >= c.trackStart && t < c.trackStart + (c.out - c.in) / speed;
         }
       } else {
@@ -108,10 +109,10 @@ export class SourcePool {
       const diff = Math.abs(el.currentTime - n.srcTime);
       if (playing && live) {
         if (el.paused) void el.play().catch(() => undefined);
-        if (diff > 0.3 && !el.seeking) el.currentTime = n.srcTime;
+        if (diff > 0.3 && !el.seeking) { this.hold(n.key, el); el.currentTime = n.srcTime; }
       } else {
         if (!el.paused) el.pause();
-        if (diff > 0.04 && !el.seeking && el.readyState >= 1) el.currentTime = n.srcTime;
+        if (diff > 0.04 && !el.seeking && el.readyState >= 1) { this.hold(n.key, el); el.currentTime = n.srcTime; }
       }
     }
   }
@@ -123,9 +124,23 @@ export class SourcePool {
         const u = this.urls.get(mediaId);
         if (u?.kind === 'image' || key.startsWith('img:')) return this.image(mediaId);
         const el = this.videos.get(key);
-        return el && el.readyState >= 2 ? el : null;
+        if (!el) return null;
+        if (el.readyState >= 2 && !el.seeking) { this.held.delete(key); return el; }
+        return this.held.get(key) ?? (el.readyState >= 2 ? el : null); // seeking: keep showing the last picture, no black flash
       },
     };
+  }
+
+  /** The last shown picture of a video, kept while it jumps to another time so the preview does not blink. */
+  private held = new Map<string, HTMLCanvasElement>();
+  private hold(key: string, el: HTMLVideoElement) {
+    if (this.held.has(key) || el.readyState < 2 || !el.videoWidth) return;
+    const k = Math.min(1, 720 / Math.max(el.videoWidth, el.videoHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(el.videoWidth * k));
+    c.height = Math.max(1, Math.round(el.videoHeight * k));
+    c.getContext('2d')?.drawImage(el, 0, 0, c.width, c.height);
+    this.held.set(key, c);
   }
 
   /** The <video> currently showing the main clip (for the frosted-glass backdrop etc.). */
@@ -136,5 +151,6 @@ export class SourcePool {
       el.load();
     }
     this.videos.clear();
+    this.held.clear();
   }
 }

@@ -2,20 +2,20 @@
 // ruler, Captions / Video (filmstrip + waveform) / Music tracks and playhead.
 // Drags use beginGesture/endGesture so each drag is one undo step.
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor } from '../store/editorStore';
 import { beginGesture, endGesture, redo, undo, useHistory, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import { ADD_CAPTION_BLOCKED, addCaptionAtPlayhead, addMusic, deleteSelection, importFiles, splitAtPlayhead } from '../lib/editorActions';
+import { addMusic, importFiles } from '../lib/editorActions';
 import { PEAKS_PER_SECOND, usePeaks } from '../lib/peaks';
-import { MIN_CAPTION, canAddCaptionAt, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, neighbourEdges, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
-import { formatShort } from '../lib/time';
+import { MIN_CAPTION, clipAt, clipDur, insertMediaAt, moveClipTo, neighbourBounds, neighbourEdges, overlappingSimilarIds, retimeCaption, round, shiftCaption, timelineDuration, trimClip } from '../lib/projectOps';
+import { formatClock, formatShort } from '../lib/time';
 import { useFilmstrip } from '../lib/thumbs';
 import { useViewport } from '../lib/useViewport';
 import type { AudioClip, Caption, Clip, MediaItem, TrackFlags, Tracks } from '../types';
 import { Icons } from './ui';
 
-const HEAD_W = 120;
+const HEAD_W = 190;
 const ROW_FULL = { ruler: 26, captions: 36, video: 64, music: 38 };
 const ROW_COMPACT = { ruler: 22, captions: 32, video: 48, music: 32 };
 const GAP = 6;
@@ -50,7 +50,6 @@ export default function Timeline() {
   const seek = useEditor((s) => s.seek);
   const select = useEditor((s) => s.select);
   const playing = useEditor((s) => s.playing);
-  const canAddCap = useProjectStore((s) => (s.project ? canAddCaptionAt(s.project, time) : false));
   const previewQuality = useSettings((s) => s.previewQuality);
   const { canUndo, canRedo } = useHistory();
   const { compact } = useViewport();
@@ -83,7 +82,6 @@ export default function Timeline() {
     ro.observe(v);
     return () => ro.disconnect();
   }, []);
-  const [addMenu, setAddMenu] = useState(false);
   const musicRef = useRef<HTMLInputElement>(null);
   const drag = useRef<DragState | null>(null);
   const [clipDrag, setClipDrag] = useState<{ id: string; dx: number } | null>(null);
@@ -174,7 +172,11 @@ export default function Timeline() {
     e.stopPropagation();
     if (track && flags(track).locked) return; // locked track: select only
     try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
-    if (d.kind === 'cap-move' || d.kind === 'cap-start' || d.kind === 'cap-end') d.bounds = { ...neighbourBounds(project.captions, d.id), ...neighbourEdges(project.captions, d.id) };
+    if (d.kind === 'cap-move' || d.kind === 'cap-start' || d.kind === 'cap-end') {
+      d.bounds = { ...neighbourBounds(project.captions, d.id), ...neighbourEdges(project.captions, d.id) };
+      // A caption cannot be pulled past the end of the video (one that already sits there stays where it is).
+      d.bounds.max = Math.min(d.bounds.max, Math.max(timelineDuration(project), d.orig.end));
+    }
     drag.current = d;
   };
 
@@ -263,7 +265,7 @@ export default function Timeline() {
     }
   };
 
-  const onUp = (e: React.PointerEvent) => {
+  const onUp = () => {
     const d = drag.current;
     drag.current = null;
     if (!d || d.kind === 'playhead') return;
@@ -284,11 +286,10 @@ export default function Timeline() {
           acc += clipDur(others[i]);
         }
         update((p) => moveClipTo(p, d.id, idx));
-      } else seek(timeAt(e.clientX));
+      }
       return;
     }
-    if (d.moved) endGesture();
-    else if (d.kind === 'cap-move' || d.kind === 'mus-move') seek(timeAt(e.clientX));
+    if (d.moved) endGesture(); // clicking or dragging a clip never moves the playhead (like Premiere)
   };
 
   const onDropMedia = (track: 'video' | 'music') => (e: React.DragEvent) => {
@@ -389,7 +390,6 @@ export default function Timeline() {
   const emptyClick = (e: React.PointerEvent) => {
     if (e.target === e.currentTarget) {
       select(null);
-      seek(timeAt(e.clientX));
     }
   };
 
@@ -397,25 +397,9 @@ export default function Timeline() {
     <section aria-label="Timeline" className="h-full bg-bar flex flex-col select-none text-xs min-h-0">
       {/* Toolbar */}
       <div className={`${compact ? 'h-9' : 'h-10'} shrink-0 flex items-center gap-1 px-2 border-b border-line text-muted`}>
-        <div className="relative mr-1">
-          <button type="button" aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((v) => !v)} className="btn-primary h-7 px-2.5 rounded-md text-xs"><Icons.Plus size={13} strokeWidth={2.6} />Add media</button>
-          {addMenu && (
-            <div role="menu" className="absolute left-0 top-8 z-50 w-44 rounded-lg bg-raised border border-line shadow-xl p-1 text-ink" onPointerLeave={() => setAddMenu(false)}>
-              <button type="button" role="menuitem" className="w-full text-left h-8 px-2 rounded-md hover:bg-sel" onClick={() => { setAddMenu(false); overlayPick.current = false; fileRef.current?.click(); }}>Add to main video</button>
-              <button type="button" role="menuitem" className="w-full text-left h-8 px-2 rounded-md hover:bg-sel" onClick={() => { setAddMenu(false); overlayPick.current = true; fileRef.current?.click(); }}>Add as overlay</button>
-            </div>
-          )}
-        </div>
-        <button type="button" aria-label="Select tool" aria-pressed="true" title="Select" className={`${tb} bg-sel text-mint`}><Icons.Pointer size={14} /></button>
-        <span className="w-px h-4 bg-line2 mx-1" />
+        <span className="mx-1 font-mono text-[14px] text-mint tabular-nums whitespace-nowrap">{formatClock(time)}</span>
         <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo} className={tb}><Icons.Undo size={15} /></button>
         <button type="button" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={redo} className={tb}><Icons.Redo size={15} /></button>
-        <span className="w-px h-4 bg-line2 mx-1" />
-        <button type="button" aria-label="Split (S)" title="Split at playhead (S)" onClick={splitAtPlayhead} className={tb}><Icons.Split size={15} /></button>
-        <button type="button" aria-label="Delete selected" title="Delete (Del)" onClick={deleteSelection} disabled={!selection} className={tb}><Icons.Trash size={15} /></button>
-        <span title={canAddCap ? 'Add caption at playhead (C)' : ADD_CAPTION_BLOCKED} className="inline-flex">
-          <button type="button" aria-label="Add caption at playhead" disabled={!canAddCap} onClick={() => addCaptionAtPlayhead()} className={tb}><Icons.Text size={15} /></button>
-        </span>
         <div className="flex-1" />
         <button type="button" aria-pressed={snap} onClick={() => set({ snap: !snap })} title="Snap to playhead and edges"
           className={`h-8 px-2.5 rounded-md font-semibold ${snap ? 'bg-sel text-mint' : 'text-muted hover:text-ink'}`}>Snap</button>
@@ -435,14 +419,17 @@ export default function Timeline() {
         {/* Track headers */}
         <div className="shrink-0 flex flex-col border-r border-line pb-3 bg-panel self-start min-h-full" style={{ width: HEAD_W, gap: GAP }}>
           <div className="shrink-0" style={{ height: ROW.ruler }} />
-          {textTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.text} />)}
-          <TrackHead h={capRowH} icon={<Icons.Text size={14} />} name="Captions" f={flags('captions')} onToggle={(k) => setFlag('captions', k)} canMute={false} />
-          {overlayTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.overlay} />)}
-          <div className="shrink-0" style={{ height: LROW.newZone }} />
+          {textTracks.map((t, i) => <LayerTrackHead key={t.id} track={t} h={LROW.text} tag={`T${textTracks.length - i}`} />)}
+          <TrackHead h={capRowH} tag="C1" name="Captions" f={flags('captions')} onToggle={(k) => setFlag('captions', k)} canMute={false} />
+          {overlayTracks.map((t, i) => <LayerTrackHead key={t.id} track={t} h={LROW.overlay} tag={`V${overlayTracks.length - i + 1}`} />)}
+          <div className="shrink-0 flex items-center px-2" style={{ height: LROW.newZone }}>
+            <button type="button" title="Put a photo or video on top of the main video, at the playhead" onClick={() => { overlayPick.current = true; fileRef.current?.click(); }}
+              className="w-full h-full rounded border border-dashed border-line3 flex items-center justify-center gap-1 text-[11px] text-mint hover:bg-hover"><Icons.Plus size={11} strokeWidth={2.6} />Add overlay</button>
+          </div>
           <div ref={headBottomRef} className="relative z-20 flex flex-col bg-panel" style={{ gap: GAP }}>
-          <TrackHead h={ROW.video} icon={<Icons.Film size={14} />} name="Main" f={flags('video')} onToggle={(k) => setFlag('video', k)} canMute />
-          <TrackHead h={ROW.music} icon={<Icons.Audio size={14} />} name="Music" f={flags('music')} onToggle={(k) => setFlag('music', k)} canMute canHide={false} />
-          {sfxTracks.map((t) => <LayerTrackHead key={t.id} track={t} h={LROW.sfx} />)}
+          <TrackHead h={ROW.video} tag="V1" name="Main" f={flags('video')} onToggle={(k) => setFlag('video', k)} canMute />
+          <TrackHead h={ROW.music} tag="A1" name="Music" f={flags('music')} onToggle={(k) => setFlag('music', k)} canMute canHide={false} />
+          {sfxTracks.map((t, i) => <LayerTrackHead key={t.id} track={t} h={LROW.sfx} tag={`A${i + 2}`} />)}
           </div>
         </div>
 
@@ -612,32 +599,30 @@ export default function Timeline() {
   );
 }
 
-function TrackHead({ h, icon, name, f, onToggle, canMute, canHide = true }: {
-  h: number; icon: ReactNode; name: string; f: TrackFlags; onToggle: (k: keyof TrackFlags) => void; canMute: boolean; canHide?: boolean;
+function TrackHead({ h, tag, name, f, onToggle, canMute, canHide = true }: {
+  h: number; tag: string; name: string; f: TrackFlags; onToggle: (k: keyof TrackFlags) => void; canMute: boolean; canHide?: boolean;
 }) {
-  // Icons show on hover/focus; an active state (locked/hidden/muted) always shows.
-  // Inactive toggles take no space until hover/focus, so the track name is never cut.
-  const btn = (on: boolean) => `w-6 h-6 shrink-0 rounded items-center justify-center ${on ? 'flex text-mint' : 'hidden group-hover:flex group-focus-within:flex text-faint hover:text-ink'}`;
   return (
-    <div className="group flex items-center gap-1 pl-3 pr-1 text-muted shrink-0 hover:bg-[#1a1a1f]" style={{ height: h }}>
-      <span className="text-ink shrink-0" aria-hidden="true">{icon}</span>
+    <div className="flex items-center gap-1 pl-2 pr-1 shrink-0 border-b border-line" style={{ height: h }}>
+      <span aria-hidden="true" className="track-tag">{tag}</span>
       <span className="flex-1 min-w-0 truncate text-xs text-ink" title={name}>{name}</span>
-      <button type="button" aria-label={`${f.locked ? 'Unlock' : 'Lock'} ${name} track`} aria-pressed={!!f.locked} title={f.locked ? 'Unlock track' : 'Lock track'} onClick={() => onToggle('locked')} className={btn(!!f.locked)}>
-        {f.locked ? <Icons.Lock size={12} /> : <Icons.Unlock size={12} />}
+      <button type="button" aria-label={`${f.locked ? 'Unlock' : 'Lock'} ${name} track`} aria-pressed={!!f.locked} title={f.locked ? 'Unlock track' : 'Lock track'} onClick={() => onToggle('locked')} className={trackBtn(!!f.locked)}>
+        {f.locked ? <Icons.Lock size={13} /> : <Icons.Unlock size={13} />}
       </button>
-      {canHide && (
-        <button type="button" aria-label={`${f.hidden ? 'Show' : 'Hide'} ${name} track`} aria-pressed={!!f.hidden} title={f.hidden ? 'Show track' : 'Hide track'} onClick={() => onToggle('hidden')} className={btn(!!f.hidden)}>
-          {f.hidden ? <Icons.EyeOff size={12} /> : <Icons.Eye size={12} />}
+      {canHide ? (
+        <button type="button" aria-label={`${f.hidden ? 'Show' : 'Hide'} ${name} track`} aria-pressed={!!f.hidden} title={f.hidden ? 'Show track' : 'Hide track'} onClick={() => onToggle('hidden')} className={trackBtn(!!f.hidden)}>
+          {f.hidden ? <Icons.EyeOff size={13} /> : <Icons.Eye size={13} />}
         </button>
-      )}
-      {canMute && (
-        <button type="button" aria-label={`${f.muted ? 'Unmute' : 'Mute'} ${name} track`} aria-pressed={!!f.muted} title={f.muted ? 'Unmute' : 'Mute'} onClick={() => onToggle('muted')} className={btn(!!f.muted)}>
-          {f.muted ? <Icons.Mute size={12} /> : <Icons.Volume size={12} />}
+      ) : <span className="w-6 shrink-0" />}
+      {canMute ? (
+        <button type="button" aria-label={`${f.muted ? 'Unmute' : 'Mute'} ${name} track`} aria-pressed={!!f.muted} title={f.muted ? 'Unmute' : 'Mute'} onClick={() => onToggle('muted')} className={trackBtn(!!f.muted)}>
+          {f.muted ? <Icons.Mute size={13} /> : <Icons.Volume size={13} />}
         </button>
-      )}
+      ) : <span className="w-6 shrink-0" />}
     </div>
   );
 }
+const trackBtn = (on: boolean) => `w-6 h-6 shrink-0 rounded flex items-center justify-center ${on ? 'bg-mint text-bg' : 'text-muted hover:text-ink hover:bg-hover'}`;
 
 /** Thumbnails tiled across the visible part (in..out) of a clip. */
 function Filmstrip({ media, clip, zoom, width, height }: { media: MediaItem; clip: Clip; zoom: number; width: number; height: number }) {

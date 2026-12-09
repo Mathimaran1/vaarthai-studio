@@ -19,8 +19,8 @@ const NONE: never[] = [];
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 const update = (fn: (p: Project) => Project) => useProjectStore.getState().update(fn);
 
-export const ROW_H = { text: 30, overlay: 42, sfx: 28, newZone: 18 };
-export const ROW_H_COMPACT = { text: 26, overlay: 34, sfx: 24, newZone: 14 };
+export const ROW_H = { text: 30, overlay: 42, sfx: 28, newZone: 26 };
+export const ROW_H_COMPACT = { text: 26, overlay: 34, sfx: 24, newZone: 26 };
 
 const COLORS: Record<string, string> = {
   text: 'bg-[#6b3fa0] text-[#efe4ff] ring-[#8a5bc4]',
@@ -38,16 +38,15 @@ function label(p: Project, l: Layer): string {
 
 // ---------------------------------------------------------------------------
 
-export function LayerTrackHead({ track, h }: { track: Track; h: number }) {
+export function LayerTrackHead({ track, h, tag }: { track: Track; h: number; tag: string }) {
   const toggle = (f: 'hidden' | 'muted' | 'locked') =>
     update((p) => ({ ...p, layerTracks: (p.layerTracks ?? []).map((t) => (t.id === track.id ? { ...t, [f]: !t[f] } : t)) }));
-  const btn = (on: boolean) => `w-6 h-6 rounded flex items-center justify-center ${on ? 'text-mint' : 'text-faint hover:text-ink'}`;
-  const icon = track.kind === 'text' ? <Icons.Text size={13} /> : track.kind === 'sfx' ? <Icons.Audio size={13} /> : <Icons.Image size={13} />;
+  const btn = (on: boolean) => `w-6 h-6 shrink-0 rounded flex items-center justify-center ${on ? 'bg-mint text-bg' : 'text-muted hover:text-ink hover:bg-hover'}`;
   return (
-    <div className="group shrink-0 flex items-center gap-1 px-2 text-muted" style={{ height: h }}>
-      <span className="shrink-0">{icon}</span>
+    <div className="shrink-0 flex items-center gap-1 pl-2 pr-1 border-b border-line text-muted" style={{ height: h }}>
+      <span aria-hidden="true" className="track-tag">{tag}</span>
       <span className="truncate flex-1 text-[11px]" title={track.name}>{track.name}</span>
-      <span className="hidden group-hover:flex group-focus-within:flex">
+      <span className="flex shrink-0">
         <button type="button" aria-label={`${track.locked ? 'Unlock' : 'Lock'} ${track.name}`} aria-pressed={!!track.locked} title={track.locked ? 'Unlock track' : 'Lock track'} className={btn(!!track.locked)} onClick={() => toggle('locked')}><Icons.Lock size={12} /></button>
         {track.kind !== 'sfx' && (
           <button type="button" aria-label={`${track.hidden ? 'Show' : 'Hide'} ${track.name}`} aria-pressed={!!track.hidden} title={track.hidden ? 'Show track' : 'Hide track'} className={btn(!!track.hidden)} onClick={() => toggle('hidden')}><Icons.Eye size={12} /></button>
@@ -143,15 +142,12 @@ export function LayerRow({ track, h, zoom, timeAt, snapT }: RowProps) {
     update((p) => ({ ...p, layers: (p.layers ?? []).map((l) => (l.id === d.id ? next : l)) }));
   };
 
-  const onUp = (e: React.PointerEvent) => {
+  const onUp = () => {
     const d = drag.current;
     drag.current = null;
     setGhostTrack(null);
     if (!d) return;
-    if (!d.moved) {
-      seek(timeAt(e.clientX));
-      return;
-    }
+    if (!d.moved) return; // a click only selects; the playhead stays put
     if (d.target) {
       update((p) => {
         const l = (p.layers ?? []).find((x) => x.id === d.id);
@@ -221,7 +217,7 @@ export function LayerRow({ track, h, zoom, timeAt, snapT }: RowProps) {
   return (
     <div data-layer-row={track.id} data-kind={track.kind} className={`relative ${track.hidden ? 'opacity-40' : ''} ${ghostTrack ? '' : ''}`} style={{ height: h }}
       onDragOver={(e) => e.preventDefault()} onDrop={onDrop}
-      onPointerDown={(e) => { if (e.target === e.currentTarget) { select(null); seek(timeAt(e.clientX)); } }}>
+      onPointerDown={(e) => { if (e.target === e.currentTarget) { select(null); } }}>
       {items.map((l) => {
         const on = selection?.kind === 'layer' && selection.id === l.id;
         const w = Math.max(6, (l.end - l.start) * zoom - 2);
@@ -279,7 +275,7 @@ export function NewOverlayZone({ h, timeAt }: { h: number; timeAt: (clientX: num
         });
         select({ kind: 'layer', id: l.id });
       }}>
-      <span className="sticky left-2 pointer-events-none whitespace-nowrap">{over ? 'Drop to add a new overlay track' : 'Drop a video or photo here for a new overlay track'}</span>
+      <span className="sticky left-2 pointer-events-none whitespace-nowrap">{over ? 'Drop to add a new overlay track' : 'Overlay: drag a photo or video here, or use “Add overlay”'}</span>
     </div>
   );
 }

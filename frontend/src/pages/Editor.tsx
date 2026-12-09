@@ -6,7 +6,8 @@ import EphemeralBanner from '../components/EphemeralBanner';
 import ExportDialog from '../components/ExportDialog';
 import FindReplaceDialog from '../components/FindReplaceDialog';
 import Player from '../components/Player';
-import PropertiesPanel from '../components/PropertiesPanel';
+import Dock from '../components/pro/Dock';
+import ToolStrip from '../components/pro/ToolStrip';
 import ShortcutsDialog from '../components/ShortcutsDialog';
 import Timeline from '../components/Timeline';
 import LeftPanel from '../components/LeftPanel';
@@ -15,7 +16,7 @@ import TopBar from '../components/TopBar';
 import { Toasts } from '../components/ui';
 import { loadProject, saveProject } from '../lib/db';
 import {
-  addCaptionAtPlayhead, deleteKey, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead,
+  addCaptionAtPlayhead, deleteKey, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead, copySelected, pasteAtPlayhead, duplicateSelected,
 } from '../lib/editorActions';
 import { fixOverlaps, overlappingIds, timelineDuration } from '../lib/projectOps';
 import { COMPACT_MAX_H } from '../lib/useViewport';
@@ -38,7 +39,7 @@ function isTyping(e: KeyboardEvent): boolean {
 const TL_KEY = 'vs-timeline-h';
 const TL_MIN = 200;
 /** Keeps 160 px for the player area above the timeline. */
-const tlMax = () => Math.max(TL_MIN, window.innerHeight - 56 - 160);
+const tlMax = () => Math.max(TL_MIN, window.innerHeight - 40 - 220);
 const clampTl = (h: number) => Math.round(Math.min(tlMax(), Math.max(TL_MIN, h)));
 
 /** Timeline height in px: default 36% of the window, min 200 px, remembered in localStorage. */
@@ -104,7 +105,8 @@ export default function Editor() {
   const dismiss = useEditor((s) => s.dismiss);
   const [missing, setMissing] = useState(false);
   const [tlH, setTlH] = useTimelineHeight();
-  const cols = useDefaultLayout({ id: 'vs-cols', storage: localStorage });
+  const cols = useDefaultLayout({ id: 'vs-pro-cols', storage: localStorage });
+  const top = useDefaultLayout({ id: 'vs-pro-top', storage: localStorage });
   const loadedId = useRef<string | null>(null);
 
   // Load project from IndexedDB.
@@ -202,6 +204,18 @@ export default function Editor() {
         redo();
         return;
       }
+      if (mod && e.key.toLowerCase() === 'k') { // Ctrl+K: cut at the playhead (same as S)
+        e.preventDefault();
+        splitAtPlayhead();
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && ['c', 'v', 'd'].includes(e.key.toLowerCase())) {
+        const k = e.key.toLowerCase();
+        if (k === 'c' && copySelected()) e.preventDefault();
+        else if (k === 'v' && pasteAtPlayhead()) e.preventDefault();
+        else if (k === 'd') { e.preventDefault(); duplicateSelected(); }
+        return;
+      }
       if (mod) return;
       switch (e.key) {
         case ' ': {
@@ -264,27 +278,37 @@ export default function Editor() {
     <div className="h-screen flex flex-col overflow-hidden">
       <EphemeralBanner />
       <TopBar />
-      {/* Top: 3 resizable columns like CapCut; bottom: timeline resized by dragging its top edge. */}
-      <div className="flex-1 min-h-0 flex flex-col">
-        <div className="flex-1 min-h-[160px]">
-          <Group orientation="horizontal" id="vs-cols" className="h-full" defaultLayout={cols.defaultLayout} onLayoutChanged={cols.onLayoutChanged}>
-            <Panel id="left" defaultSize="28%" minSize="300px">
-              <section aria-label="Tools panel" className="h-full overflow-hidden"><LeftPanel /></section>
-            </Panel>
-            <Separator className="resize-handle-v" />
-            <Panel id="player" defaultSize="46%" minSize="20%">
-              <Player />
-            </Panel>
-            <Separator className="resize-handle-v" />
-            <Panel id="right" defaultSize="26%" minSize="240px">
-              <PropertiesPanel />
-            </Panel>
-          </Group>
-        </div>
-        <TimelineSplitter height={tlH} onChange={setTlH} />
-        <div className="shrink-0 min-h-0" style={{ height: tlH }}>
-          <Timeline />
-        </div>
+      {/* Left: library + panels over the tool strip + timeline. Right: a tall video monitor. */}
+      <div className="flex-1 min-h-0">
+        <Group orientation="horizontal" id="vs-pro-cols" className="h-full" defaultLayout={cols.defaultLayout} onLayoutChanged={cols.onLayoutChanged}>
+          <Panel id="work" defaultSize="73%" minSize="560px">
+            <div className="h-full flex flex-col min-w-0">
+              <div className="flex-1 min-h-[160px]">
+                <Group orientation="horizontal" id="vs-pro-top" className="h-full" defaultLayout={top.defaultLayout} onLayoutChanged={top.onLayoutChanged}>
+                  <Panel id="library" defaultSize="40%" minSize="280px">
+                    <section aria-label="Tools panel" className="h-full overflow-hidden"><LeftPanel /></section>
+                  </Panel>
+                  <Separator className="resize-handle-v" />
+                  <Panel id="dock" defaultSize="60%" minSize="280px">
+                    <Dock />
+                  </Panel>
+                </Group>
+              </div>
+              <TimelineSplitter height={tlH} onChange={setTlH} />
+              <div className="shrink-0 min-h-0 flex" style={{ height: tlH }}>
+                <ToolStrip />
+                <div className="flex-1 min-w-0"><Timeline /></div>
+              </div>
+            </div>
+          </Panel>
+          <Separator className="resize-handle-v" />
+          <Panel id="monitor" defaultSize="27%" minSize="240px">
+            <section aria-label="Program monitor" className="h-full flex flex-col bg-panel">
+              <div className="shrink-0 h-9 flex border-b border-line"><span className="panel-tab on truncate">Program: {project.name}</span></div>
+              <div className="flex-1 min-h-0"><Player /></div>
+            </section>
+          </Panel>
+        </Group>
       </div>
       {modal === 'find' && <FindReplaceDialog />}
       {modal === 'keys' && <ShortcutsDialog />}

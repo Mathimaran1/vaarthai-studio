@@ -85,12 +85,14 @@ export type Clip = {
   speed?: number; effects?: Effect[]; transitionIn?: Transition;
   /** Set on the pieces of a speed ramp (they share one id); "Straighten" merges them back into one clip. */
   ramp?: string;
+  /** Main track: the clip's own sound level (1 = unchanged). */
+  volume?: number;
   /** Main track only: zoom / pan / offset of the picture (no frame = plain fit). */
   frame?: ClipFrame;
   /** Main track only: framing for parts of the clip (timeline s, sorted, non-overlapping); `frame` is the base. */
   frames?: FrameRange[];
 };
-export type ClipFrame = { scale: number; panX: number; panY: number; x?: number; y?: number };
+export type ClipFrame = import('../../shared/compositor.ts').ClipFrame;
 /** `layerId`: range made from an overlay layer, kept in sync with its start/end. */
 export type FrameRange = { start: number; end: number; frame: ClipFrame; ease?: number; layerId?: string };
 export type AudioClip = Clip & {

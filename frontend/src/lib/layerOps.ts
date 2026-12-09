@@ -3,7 +3,7 @@
 
 import {
   DEFAULT_CHROMA, FULL_FRAME, layoutFor, layoutPlan, motionKeyframes, setKeyframe, type Mask, type Placement,
-  type Animatable, type Ease, type Layer, type LayoutId, type MediaLayer, type MotionPreset, type SfxLayer, type TemplateId,
+  type Animatable, type Ease, type Effect, type Layer, type LayoutId, type MediaLayer, type MotionPreset, type SfxLayer, type TemplateId,
   type TextLayer, type Track, type TrackKind, type Transition, type VisualLayer, SPLIT_TOP, SPLIT_BOTTOM } from '../../../shared/layers.ts';
 import { hexToRgb } from '../../../shared/fx.ts';
 import { templateDef } from '../../../shared/textTemplates.ts';
@@ -313,6 +313,73 @@ export function replaceBackground(p: Project, o: { start: number; end: number; c
   q = addLayer(q, cutLayer, 'overlay');
   return { project: q, backdropId: back.id, cutId: cutLayer.id };
 }
+
+/**
+ * Spotlight the speaker: the person cut-out (`cut`) sits above a copy of the same video whose background is dimmed, blurred
+ * and/or black & white, with an optional glow round the person. One project update = one undo step. Null when no main clip is there.
+ */
+export type SpotlightLook = { dim: number; blur: number; bw: boolean; glow: number; outline: number; outlineColor: string };
+export const DEFAULT_SPOTLIGHT: SpotlightLook = { dim: 0.55, blur: 14, bw: false, glow: 0.3, outline: 0.5, outlineColor: '#ff2a2a' };
+export function spotlightPerson(p: Project, o: { start: number; end: number; cut: MediaItem; srcStart: number; look: SpotlightLook }): { project: Project; backId: string; cutId: string } | null {
+  const sp = speakerLayer(p, o.start, o.end, { mediaId: o.cut.id, fileIn: o.srcStart });
+  const back = speakerLayer(p, o.start, o.end);
+  if (!sp || !back) return null;
+  const clip = mainClipAt(p, sp.start)!;
+  const fx: Effect[] = [];
+  if (o.look.bw) fx.push({ type: 'bw', amount: 1 });
+  if (o.look.dim > 0) fx.push({ type: 'dim', amount: o.look.dim });
+  const cutFx: Effect[] = [];
+  if (o.look.outline > 0) cutFx.push({ type: 'outline', amount: o.look.outline, color: o.look.outlineColor });
+  if (o.look.glow > 0) cutFx.push({ type: 'glow', amount: o.look.glow });
+  const backLayer: MediaLayer = { ...back, transform: mainVideoBox(p, clip.mediaId), blur: o.look.blur, effects: fx.length ? fx : undefined, auto: 'spotlight-back' };
+  const cutLayer: MediaLayer = { ...sp, front: true, transform: mainVideoBox(p, clip.mediaId), mask: undefined, effects: cutFx.length ? cutFx : undefined, auto: 'spotlight' };
+  let q: Project = { ...p, media: [...p.media.filter((x) => x.id !== o.cut.id), o.cut] };
+  q = addLayer(q, backLayer, 'overlay');
+  q = addLayer(q, cutLayer, 'overlay');
+  return { project: q, backId: backLayer.id, cutId: cutLayer.id };
+}
+
+/** Remove a spotlight: the cut-out and the dimmed copy under it (same time span). */
+export function removeSpotlight(p: Project, cutId: string): Project {
+  const cut = layersOf(p).find((l) => l.id === cutId);
+  if (!cut) return p;
+  return layersOf(p).filter((l) => l.kind !== 'sfx' && l.auto === 'spotlight-back' && l.start === cut.start && l.end === cut.end)
+    .reduce((q, l) => removeLayer(q, l.id), removeLayer(p, cutId));
+}
+export const spotlights = (p: Project): MediaLayer[] => layersOf(p).filter((l): l is MediaLayer => l.kind === 'media' && l.auto === 'spotlight');
+
+/**
+ * Highlight one item (an overlay, text layer or caption): an adjustment layer over its time span, on a new track just
+ * beneath it, dims / blurs / greys everything drawn below (video, other overlays). The item itself stays untouched.
+ * Captions are drawn above all layers, so their adjustment goes on the top track. One update = one undo step.
+ */
+export type HighlightLook = Pick<SpotlightLook, 'dim' | 'blur' | 'bw'>;
+export function highlightItem(p: Project, o: { target: { kind: 'layer' | 'caption'; id: string }; look: HighlightLook }): { project: Project; id: string } | null {
+  let start: number, end: number, kind: TrackKind, at: number;
+  const tracks = tracksOf(p);
+  if (o.target.kind === 'caption') {
+    const c = p.captions.find((x) => x.id === o.target.id);
+    if (!c || c.end - c.start < 0.1) return null;
+    start = c.start; end = c.end; kind = 'text'; at = 0;
+  } else {
+    const l = layersOf(p).find((x) => x.id === o.target.id);
+    if (!l || l.kind === 'sfx' || l.kind === 'adjust') return null;
+    const i = tracks.findIndex((t) => t.id === l.trackId);
+    if (i < 0) return null;
+    start = l.start; end = l.end; kind = tracks[i].kind; at = i + 1; // array order is top first: just beneath the item's track
+  }
+  const fx: Effect[] = [];
+  if (o.look.bw) fx.push({ type: 'bw', amount: 1 });
+  if (o.look.dim > 0) fx.push({ type: 'dim', amount: o.look.dim });
+  const dur = r3(end - start), fade = Math.min(0.3, dur / 4);
+  const adj: VisualLayer = { ...newAdjustLayer(start, dur), blur: o.look.blur, effects: fx, auto: 'highlight', transIn: { type: 'dissolve', duration: fade }, transOut: { type: 'dissolve', duration: fade } };
+  const track: Track = { id: uid('trk'), kind, name: 'Highlight' };
+  const next = [...tracks];
+  next.splice(at, 0, track);
+  return { project: { ...p, layerTracks: next, layers: [...layersOf(p), { ...adj, trackId: track.id }] }, id: adj.id };
+}
+export const highlights = (p: Project): VisualLayer[] => layersOf(p).filter((l): l is VisualLayer => l.kind !== 'sfx' && l.auto === 'highlight');
+export const removeHighlight = (p: Project, id: string): Project => pruneTracks(removeLayer(p, id));
 
 /** The backdrop under a person cut-out made by replaceBackground: the muted, non-front media layer with the same span. */
 export function backdropOf(p: Project, cut: MediaLayer): MediaLayer | undefined {

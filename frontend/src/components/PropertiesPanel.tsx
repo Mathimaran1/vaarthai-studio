@@ -8,12 +8,13 @@ import { useEditor, type PropsTab } from '../store/editorStore';
 import { beginGesture, endGesture, undo, useProjectStore } from '../store/projectStore';
 import { DEFAULT_ANIM_DUR, captionAnimFrame, revealCount, type AnimStyle } from '../../../shared/captionAnim.ts';
 import { allPresets, useSettings } from '../store/settingsStore';
-import { addCaptionAtPlayhead, deleteSelection } from '../lib/editorActions';
+import { deleteSelection } from '../lib/editorActions';
 import { DEPRECATED_PRESETS, HIGHLIGHT_SWATCHES, TEXT_SWATCHES, applyPreset } from '../lib/presets';
 import FontPicker from './FontPicker';
 import { LayerProps, MainClipExtras, TransitionProps } from './LayerProps';
 import AppliedFx from './AppliedFx';
 import BeatSync from './BeatSync';
+import ClipTransform from './pro/ClipTransform';
 import PremiumEditor from './PremiumEditor';
 import SliderField from './SliderField';
 import CaptionTransform from './CaptionTransform';
@@ -62,18 +63,12 @@ export default function PropertiesPanel() {
 // ---------------------------------------------------------------------------
 
 function NothingSelected() {
-  const set = useEditor((s) => s.set);
   return (
     <>
       <PanelHeader title="Properties" />
       <div className={body}>
         <p className="m-0 text-[13px] text-muted leading-snug">Select something on the timeline or video to edit it</p>
-        <div className="flex flex-col gap-2" role="group" aria-label="Quick actions">
-          <button type="button" className="btn-primary h-9 text-xs" onClick={() => addCaptionAtPlayhead()}><Icons.Plus size={14} strokeWidth={2.6} />Add caption</button>
-          <button type="button" className="btn-soft h-9 text-xs" onClick={() => set({ panel: 'text' })}><Icons.Text size={14} />Add text</button>
-          <button type="button" className="btn-soft h-9 text-xs" onClick={() => set({ panel: 'media', mediaView: 'import' })}><Icons.Media size={14} />Add media</button>
-        </div>
-        <Section id="props.project" title="Project"><ProjectProps /></Section>
+        <Section id="props.project" title="Project" help="Frame size and settings for the whole video."><ProjectProps /></Section>
       </div>
     </>
   );
@@ -246,7 +241,7 @@ function TextTab({ cap }: { cap: Caption }) {
 
   return (
     <>
-      <Section id="cap.basics" title="Basics" open>
+      <Section id="cap.basics" title="Basics" open help="The caption text and its timing. Change the words here or on the timeline.">
         <div className="relative">
           <label className="sr-only" htmlFor="cap-text">Caption text (Enter = new line)</label>
           <textarea id="cap-text" rows={2} value={cap.text} onBlur={endGesture}
@@ -281,9 +276,9 @@ function TextTab({ cap }: { cap: Caption }) {
         )}
       </Section>
       {premium && <PremiumEditor cap={cap} />}
-      <Section id="cap.position" title="Position & size"><CaptionTransform cap={cap} /></Section>
+      <Section id="cap.position" title="Position & size" help="Move and resize the caption. You can also drag it on the video."><CaptionTransform cap={cap} /></Section>
       {!stacked && !premium && (
-        <Section id="cap.details" title="Style details">
+        <Section id="cap.details" title="Style details" help="Font, size, colour, outline and shadow for this caption.">
           <Row label="Alignment">
             <Segmented label="Align" size="sm" value={st.align} className="!p-[3px]"
               options={[
@@ -473,7 +468,7 @@ function Swatches({ list, value, onPick, label }: { list: [string, string][]; va
           onClick={() => onPick(hex)} className="w-6 h-6 rounded-full" style={swatchStyle(hex, value.toLowerCase() === hex)} />
       ))}
       <label className="w-6 h-6 rounded-full overflow-hidden relative cursor-pointer" title="Custom colour"
-        style={{ border: custom ? '2px solid #3ee0b5' : '1px dashed #3a3a42', background: custom ? value : 'transparent' }}>
+        style={{ border: custom ? '2px solid #4b9cf5' : '1px dashed #3a3a42', background: custom ? value : 'transparent' }}>
         <span className="sr-only">Custom {label}</span>
         {!custom && <Icons.Plus size={12} className="absolute inset-0 m-auto text-muted" />}
         <input type="color" value={value.slice(0, 7)} onChange={(e) => onPick(e.target.value)} className="opacity-0 absolute inset-0 w-full h-full cursor-pointer" />
@@ -522,7 +517,8 @@ function ClipProps({ kind, id }: { kind: 'video' | 'music'; id: string }) {
   const vol = kind === 'music' ? ((clip as { volume?: number }).volume ?? 1) : 1;
   return (
     <>
-      <Section id="clip.basics" title="Basics" open
+      {kind === 'video' && <ClipTransform clip={clip} />}
+      <Section id="clip.basics" title="Basics"
         help={`Drag the clip edges on the timeline to trim. ${kind === 'video' ? 'Drag a clip to reorder; its captions move with it.' : 'Drag the clip to move it.'}`}>
         <Row label="Starts at"><span className="tabular-nums">{formatTenths(clip.trackStart)}</span></Row>
         <Row label="Length"><span className="tabular-nums">{formatTenths(clipDur(clip))}</span></Row>

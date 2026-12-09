@@ -184,7 +184,9 @@ def frame_active(f) -> bool:
     """A main-clip frame that differs from the plain fit (zoom / pan / offset)."""
     if not f:
         return False
-    return abs((f.get("scale") or 1) - 1) > 1e-3 or any(abs(f.get(k) or 0) > 1e-3 for k in ("panX", "panY", "x", "y"))
+    opacity = f.get("opacity")
+    return (abs((f.get("scale") or 1) - 1) > 1e-3 or (opacity is not None and opacity < 0.999)
+            or any(abs(f.get(k) or 0) > 1e-3 for k in ("panX", "panY", "x", "y", "rotation", "cropL", "cropT", "cropR", "cropB")))
 
 
 def needs_compositor(pj) -> bool:
@@ -244,7 +246,7 @@ def gather_audio(pj, video: list[dict], music: list[dict]) -> tuple[list[dict], 
     """Main voice (timeline order) + overlays / music / sound effects."""
     muted_main = pj.tracks.video.muted
     main = [{"path": (c["path"] if c["kind"] == "video" and c.get("hasAudio") and not muted_main else None),
-             "in": c["in"], "out": c["out"], "speed": c.get("speed", 1.0)} for c in video]
+             "in": c["in"], "out": c["out"], "speed": c.get("speed", 1.0), "volume": c.get("volume", 1.0)} for c in video]
     extra: list[dict] = []
     hidden_tracks = {tr["id"] for tr in pj.layerTracks if tr.get("muted") or tr.get("hidden")}
     for l in pj.layers:

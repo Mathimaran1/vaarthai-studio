@@ -4,7 +4,10 @@ import { Dialog } from './ui';
 const KEYS: [string, string][] = [
   ['Play / pause', 'Space'],
   ['Split caption (or clip)', 'S'],
+  ['Cut at playhead', 'Ctrl + K'],
   ['Delete selected', 'Delete'],
+  ['Copy / paste caption or overlay', 'Ctrl + C / Ctrl + V'],
+  ['Duplicate caption or overlay', 'Ctrl + D'],
   ['Add caption at playhead', 'C'],
   ['Undo', 'Ctrl + Z'],
   ['Redo', 'Ctrl + Shift + Z'],

@@ -79,6 +79,8 @@ class Clip(BaseModel):
     frame: Optional[dict] = None
     # Time-ranged framing: [{start, end (timeline s), frame, ease?, layerId?}], drawn instead of `frame` inside the range.
     frames: Optional[list[dict]] = None
+    # The clip's own sound level (1 = unchanged).
+    volume: float = Field(default=1.0, ge=0, le=2)
 
     model_config = {"populate_by_name": True}
 

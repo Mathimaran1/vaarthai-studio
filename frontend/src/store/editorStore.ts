@@ -4,12 +4,21 @@ import { create } from 'zustand';
 import type { Selection } from '../types';
 import { useSettings } from './settingsStore';
 
-export type LeftPanel = 'media' | 'audio' | 'text' | 'captions' | 'styles' | 'behind' | 'background' | 'looks' | 'layouts' | 'effects' | 'filters' | 'transitions' | 'sounds' | 'animate' | 'settings';
+export type LeftPanel = 'media' | 'audio' | 'text' | 'captions' | 'styles' | 'behind' | 'background' | 'spotlight' | 'looks' | 'layouts' | 'effects' | 'filters' | 'transitions' | 'sounds' | 'animate' | 'settings';
 export type CaptionsTab = 'paste' | 'upload' | 'list';
 export type MediaView = 'import' | 'videos' | 'photos' | 'music' | 'broll';
 export type PropsTab = 'text' | 'lines' | 'animation' | 'highlight';
 /** Player zoom: 'fit' or a scale where 1 = 100% (canvas short side 1080px * 0.5) */
 export type PlayerZoom = 'fit' | 0.5 | 0.75 | 1 | 1.5 | 2;
+/** Tabs of the middle panel. */
+export type Dock = 'props' | 'colour' | 'effects' | 'sound' | 'templates';
+export type TemplateFolder = 'styles' | 'layouts';
+/** Older panel ids that now live in the middle panel. */
+function dockFor(panel?: LeftPanel): Partial<{ dock: Dock; fxCat: string; tplFolder: TemplateFolder }> | null {
+  if (panel === 'effects' || panel === 'filters' || panel === 'transitions') return { dock: 'effects', fxCat: panel === 'effects' ? 'all' : panel };
+  if (panel === 'styles' || panel === 'layouts') return { dock: 'templates', tplFolder: panel };
+  return null;
+}
 export type Modal = 'find' | 'keys' | 'export' | null;
 
 export type BackgroundTask = {
@@ -36,6 +45,10 @@ type EditorState = {
   snap: boolean;
   safe: boolean;
   panel: LeftPanel;
+  dock: Dock;
+  /** Effects browser category. */
+  fxCat: string;
+  tplFolder: TemplateFolder;
   captionsTab: CaptionsTab;
   mediaView: MediaView;
   /** Styles tab view: a premium style group, 'Stacked' or 'Simple'. */
@@ -90,6 +103,9 @@ export const useEditor = create<EditorState>()((set) => ({
   snap: useSettings.getState().defaults.snap,
   safe: useSettings.getState().defaults.safeZones,
   panel: 'captions',
+  dock: 'props',
+  fxCat: 'all',
+  tplFolder: 'styles',
   captionsTab: 'paste',
   mediaView: 'import',
   stylesView: 'Classic',
@@ -109,11 +125,18 @@ export const useEditor = create<EditorState>()((set) => ({
   focusCaptionText: null,
   seekNonce: 0,
   previewRange: null,
-  set: (patch) => set(patch),
+  set: (patch) => {
+    const moved = dockFor(patch.panel);
+    if (!moved) return set(patch);
+    const { panel: _moved, ...rest } = patch;
+    return set({ ...rest, ...moved });
+  },
   seek: (t) => set((s) => ({ time: Math.max(0, t), seekNonce: s.seekNonce + 1 })),
   // Picking a caption that is in the group keeps the group (so dragging one moves them all); anything else ends it.
   select: (selection) => set((s) => ({
-    selection, lineFocus: false, lineIndex: s.lineIndex < 0 ? 0 : s.lineIndex,
+    selection, lineFocus: false,
+    // Colour and Sound have nothing for text items: show their properties instead.
+    dock: selection && selection.kind !== 'video' && selection.kind !== 'music' && (s.dock === 'colour' || s.dock === 'sound') ? 'props' : s.dock, lineIndex: s.lineIndex < 0 ? 0 : s.lineIndex,
     group: selection?.kind === 'caption' && s.group.includes(selection.id) ? s.group : [],
     linesTogether: selection?.kind === 'caption' ? s.linesTogether : false,
   })),

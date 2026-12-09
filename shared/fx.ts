@@ -122,7 +122,7 @@ export function strokeEdge(ctx: Ctx, edge: Edge, bw: number, bh: number, k: numb
 // ---------------------------------------------------------------------------
 
 /** CSS filter for effects that change pixels (black & white). */
-export function effectFilter(effects: Effect[] | undefined, blurPx: number): string {
+export function effectFilter(effects: Effect[] | undefined, blurPx: number, k = 1): string {
   const parts: string[] = [];
   if (blurPx > 0.3) parts.push(`blur(${blurPx.toFixed(1)}px)`);
   for (const e of effects ?? []) {
@@ -133,6 +133,12 @@ export function effectFilter(effects: Effect[] | undefined, blurPx: number): str
       case 'moody': parts.push(`contrast(${(1 + 0.25 * a).toFixed(3)}) brightness(${(1 - 0.18 * a).toFixed(3)}) saturate(${(1 - 0.3 * a).toFixed(3)})`); break;
       case 'faded': parts.push(`contrast(${(1 - 0.25 * a).toFixed(3)}) brightness(${(1 + 0.1 * a).toFixed(3)}) saturate(${(1 - 0.25 * a).toFixed(3)})`); break;
       case 'cinema': parts.push(`contrast(${(1 + 0.2 * a).toFixed(3)}) saturate(${(1 - 0.1 * a).toFixed(3)}) sepia(${(0.12 * a).toFixed(3)}) brightness(${(1 - 0.05 * a).toFixed(3)})`); break;
+      case 'outline': { // coloured edge that follows the layer's alpha (a person cut-out): tight rings plus a soft halo
+        const c = e.color ?? '#ff2a2a', w = (0.6 + 2.4 * a) * k;
+        parts.push(`drop-shadow(0 0 ${(w * 0.4).toFixed(2)}px ${c}) drop-shadow(0 0 ${(w * 0.4).toFixed(2)}px ${c}) drop-shadow(0 0 ${(w * 4).toFixed(2)}px ${c})`);
+        break;
+      }
+      case 'dim': parts.push(`brightness(${(1 - 0.75 * a).toFixed(3)})`); break;
       case 'brighten': parts.push(`brightness(${(1 + 0.6 * a).toFixed(3)})`); break;
       case 'contrast': parts.push(`contrast(${(1 + 0.8 * a).toFixed(3)})`); break;
       case 'saturate': parts.push(`saturate(${(1 + 1.5 * a).toFixed(3)})`); break;

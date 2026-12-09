@@ -191,3 +191,14 @@
 - Styles tab now has a sub-tab bar like Effects (groups, Stacked, Simple).
 - Jitter tape jitters again; Chat bubble types its text in.
 - Preview while playing no longer drops to 0.6x on small windows (long side up to 720 px).
+- Pro layout (branch ui-pro-layout): workspace bar, library + tabbed panels (Properties/Colour/Effects/Sound/Templates), tall monitor, tool strip, blue-grey theme.
+- Main clips gained rotation, opacity, crop and volume (preview = export). No keyframes on main clips; Playwright check scripts not updated for the new layout.
+- Removed repeated Export/fullscreen/add/template controls; V/A track labels with always-visible lock, eye, mute; Add overlay button.
+- Captions can't be dragged past the video end; Transform/Crop reopen by default.
+- Shortcuts: Ctrl+K cut at playhead, Ctrl+C / Ctrl+V / Ctrl+D copy, paste, duplicate caption or overlay (editorActions.ts, Editor.tsx, ShortcutsDialog).
+- Playhead no longer jumps when clicking/dragging clips or empty track space (Timeline.tsx, LayerRows.tsx); only ruler/playhead drag moves it.
+- Preview no longer blinks while stepping: previewSources.ts keeps the last picture while a video seeks. Not checked in the browser.
+- Added "?" help to Transform, Crop, Colour, Sound, caption/layer props. Vite proxy target now reads VAARTHAI_API (default 8000).
+- Spotlight (Tools > Spotlight): AI cut-out of the speaker + dimmed/blurred/B&W background copy + glow on the person, one undo step (`spotlightPerson`, `removeSpotlight` in layerOps.ts, new `dim` effect in shared/fx.ts, `SpotlightPanel.tsx`). Test: spotlight.test.ts; checked in Chrome on a 2 s range. Not run: export file, the Downloads WhatsApp video (extension can't read that folder).
+- Spotlight > Selected item: click a caption / text / overlay, then "Highlight selected" = dimming/blur/B&W adjustment layer on a new track just beneath it (captions: top track), for its time span, with short fades (`highlightItem`, `removeHighlight`, `highlights` in layerOps.ts). Person (AI cutout) is the second mode; default glow lowered to 30%. Checked in Chrome on a text layer. Not done: highlight a main-video clip without a cut-out, several items at once, export file.
+- Person outline: new `outline` effect (coloured drop-shadow ring following the cut-out alpha, `effectFilter(effects, blur, k)` now scales by frame width) + outline slider/colour in Spotlight > Person; default red 50 % + glow 30 %. Checked in Chrome on the 11.15 WhatsApp clip (3-6 s cut-out, then caption highlight). Export file not run.
