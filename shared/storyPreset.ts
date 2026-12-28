@@ -4,12 +4,15 @@
 
 import { FONT_FILES } from './premiumPresets.ts';
 import type { CaptionLine, LineIn, LineTiming } from './stack.ts';
+import type { LineAnim } from './lineAnim.ts';
 
 export type Role = 'lead' | 'emphasis' | 'tail';
 export type ShadowSpec = { blur: number; offset: number; opacity: number; color?: string };
 export type LineSpec = {
   role: Role; font: string; size: number; caps?: boolean; color: string; stroke?: { width: number; color: string };
   letterSpacing?: number; shadow?: ShadowSpec; widthTargetPercent?: number;
+  /** Glow halo (blur radii, px on the preset frame) and the line's own In animation (e.g. Letters rise). */
+  glow?: { color: string; layers: number[] }; anim?: LineAnim;
 };
 export type StoryPreset = {
   name: string;
@@ -20,7 +23,11 @@ export type StoryPreset = {
   behaviour: { linesAppear: 'oneByOne' | 'together'; lineIn: { type: 'pop' | 'fade'; duration: number; scaleFrom?: number }; replace: string; outAnimation: string };
   numberPop?: { enabled: boolean; font: string; size: number; color: string; shadow?: ShadowSpec; position: string; duration: string };
 };
-export type LookDef = { id: string; label: string; base: string; variant: string | string[] | null; lines?: LineSpec[]; hidden?: boolean };
+export type LookDef = {
+  id: string; label: string; base: string; variant: string | string[] | null; lines?: LineSpec[]; hidden?: boolean;
+  /** Overrides of the base preset's stack (position, words per block, ...). */
+  stack?: Partial<StoryPreset['stack']>;
+};
 
 /** Preset with one or more variants applied in order ("lines.lead.color": value paths). */
 export function withVariant(p: StoryPreset, variant: string | string[] | null | undefined): StoryPreset {
@@ -49,6 +56,7 @@ function applyPaths(out: StoryPreset, v: Record<string, string | number>): void 
 export function lookPreset(story: StoryPreset, look: LookDef): StoryPreset {
   const p = withVariant(story, look.variant);
   if (look.lines) p.lines = structuredClone(look.lines);
+  if (look.stack) p.stack = { ...p.stack, ...look.stack };
   p.name = look.label;
   return p;
 }
@@ -80,6 +88,7 @@ export function lineStyle(p: StoryPreset, role: Role): Omit<CaptionLine, 'text' 
     letterSpacing: s.letterSpacing ?? 0, color: s.color, stroke: s.stroke ? { ...s.stroke } : undefined,
     shadow: s.shadow ? { blur: s.shadow.blur, x: 0, y: s.shadow.offset, opacity: s.shadow.opacity, color: s.shadow.color ?? '#000000' } : undefined,
     width: p.stack.maxWidthPercent / 100, align: p.stack.align, noShrink: true, role,
+    ...(s.glow ? { glow: structuredClone(s.glow) } : {}), ...(s.anim ? { anim: structuredClone(s.anim) } : {}),
   };
 }
 

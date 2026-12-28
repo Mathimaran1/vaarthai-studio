@@ -120,11 +120,14 @@ export function ProgressBar({ value, className = '', height = 6 }: { value: numb
 }
 
 /** Modal dialog with backdrop, Escape to close and initial focus. */
-export function Dialog({ title, onClose, children, width = 440, top = true }: {
+export function Dialog({ title, onClose, children, width = 440, top = true, floating = false }: {
   title: string; onClose: () => void; children: ReactNode; width?: number; top?: boolean;
+  /** Small panel in the corner: the page behind stays usable (a running job). */
+  floating?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (floating) return; // no focus steal, Escape stays with the editor
     const prev = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not([aria-label="Close"])');
     first?.focus();
@@ -139,12 +142,13 @@ export function Dialog({ title, onClose, children, width = 440, top = true }: {
       window.removeEventListener('keydown', onKey, true);
       prev?.focus?.();
     };
-  }, [onClose]);
+  }, [onClose, floating]);
   return (
-    <div className={`fixed inset-0 z-50 bg-black/60 flex justify-center ${top ? 'items-start pt-[10vh]' : 'items-center'} p-4`}
+    <div className={floating ? 'fixed inset-0 z-50 flex items-end justify-end p-4 pointer-events-none'
+      : `fixed inset-0 z-50 bg-black/60 flex justify-center ${top ? 'items-start pt-[10vh]' : 'items-center'} p-4`}
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title}
-        className="bg-raised border border-line2 rounded-[14px] p-[22px] flex flex-col gap-3.5 max-h-[85vh] overflow-auto w-full"
+      <div ref={ref} role="dialog" aria-modal={!floating} aria-label={title}
+        className="bg-raised border border-line2 rounded-[14px] p-[22px] flex flex-col gap-3.5 max-h-[85vh] overflow-auto w-full pointer-events-auto"
         style={{ maxWidth: width }}>
         <div className="flex items-center">
           <h2 className="m-0 text-[17px] font-semibold flex-1">{title}</h2>

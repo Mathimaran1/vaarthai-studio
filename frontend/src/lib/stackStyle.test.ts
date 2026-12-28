@@ -87,3 +87,20 @@ describe('stacked-look tile', () => {
     expect(pickBackdrop([{ color: '#111111', stroke: { width: 3, color: '#ffffff' } }, { color: '#ffffff' }])).toBe('dark');
   });
 });
+
+describe('Glow serif mix look (reference reel 2)', () => {
+  it('sans / yellow serif italic caps with glow + letters rise / script, lower half, short blocks', () => {
+    const look = LOOKS.find((l) => l.id === 'glow-serif-mix')!;
+    expect(look.label).toBe('Glow serif mix');
+    const p = lookPreset(STORY, look);
+    expect(p.stack.topPercent).toBe(56);
+    expect(p.stack.wordsPerStack).toEqual([2, 4]);
+    const lead = lineStyle(p, 'lead'), emph = lineStyle(p, 'emphasis'), tail = lineStyle(p, 'tail');
+    expect([lead.fontFamily, lead.weight, lead.anim?.in?.type]).toEqual(['Inter', 700, 'blurRise']);
+    expect([emph.fontFamily, emph.weight, emph.italic, emph.uppercase, emph.color]).toEqual(['Playfair Display', 700, true, true, '#F2D012']);
+    expect(emph.glow?.color).toBe('#F2D012');
+    expect(emph.anim?.in?.type).toBe('letters');
+    expect(tail.fontFamily).toBe('Caveat');
+    for (const s of [lead, emph, tail]) expect(familyStyles(s.fontFamily).some((x) => x.weight === s.weight && x.italic === !!s.italic), s.fontFamily).toBe(true); // bundled font
+  });
+});

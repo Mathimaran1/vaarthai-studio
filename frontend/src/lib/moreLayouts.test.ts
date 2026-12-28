@@ -46,3 +46,32 @@ describe('layouts with motion', () => {
     expect(still.transform.y).toBe(0.7);
   });
 });
+
+describe('reference reel 2 layouts', () => {
+  it('Tilted columns: three overlapping tilted columns that cover the frame width', () => {
+    const cols = layoutPlan('tilt-columns').broll.map((b) => b.transform);
+    expect(cols).toHaveLength(3);
+    expect(cols.map((t) => t.rotation)).toEqual([-2.5, 2.5, -2.5]);
+    for (let i = 1; i < 3; i++) expect(cols[i - 1].x + cols[i - 1].w / 2).toBeGreaterThan(cols[i].x - cols[i].w / 2 + 0.05); // overlap
+    expect(cols[0].x - cols[0].w / 2).toBeLessThan(0);
+    expect(cols[2].x + cols[2].w / 2).toBeGreaterThan(1);
+    for (const t of cols) expect(t.h).toBeGreaterThan(1);
+  });
+  it('Tilted side stack: two touching cards on the right, +4 deg, measured card shape on 4:3', () => {
+    const [a, b] = layoutPlan('tilt-stack', 'straight', '#fff', 4 / 3).broll.map((x) => x.transform);
+    expect([a.x, b.x, a.rotation]).toEqual([0.84, 0.84, 4]);
+    expect(a.h).toBe(0.5);
+    expect(a.y + a.h / 2).toBeCloseTo(b.y - b.h / 2);
+    const [p] = layoutPlan('tilt-stack', 'straight', '#fff', 9 / 16).broll.map((x) => x.transform);
+    expect((p.w * 9 / 16) / p.h).toBeCloseTo(0.69, 1); // same card pixel shape in 9:16
+  });
+  it('Tilted card on blur: speaker card over a blurred copy, 31 % x 60 % on 4:3', () => {
+    const plan = layoutPlan('tilt-frame', 'straight', '#fff', 4 / 3);
+    expect(plan.broll).toHaveLength(0);
+    expect(plan.blurBackground).toBe(true);
+    const t = plan.speaker!.transform;
+    expect(t.rotation).toBe(2);
+    expect(t.h).toBe(0.6);
+    expect(t.w).toBeCloseTo(0.33, 2);
+  });
+});

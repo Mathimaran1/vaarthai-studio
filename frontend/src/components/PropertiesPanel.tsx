@@ -21,7 +21,7 @@ import CaptionTransform from './CaptionTransform';
 import LinesTab from './LinesTab';
 import LineAnimTab, { SplitToLinesCard } from './LineAnimTab';
 import { applyStackedToAll, isStacked, patchStackedLines, stackedSize, unstack, unstackNote, type StackPatch, type StackSection } from '../lib/stackStyle';
-import { STYLE_SECTIONS, applyPositionToAll, applyStyleToAll, clipDur, fitMusicToVideo, setCaptionText, timelineDuration, videoDuration } from '../lib/projectOps';
+import { STYLE_SECTIONS, applyPositionToAll, setFollowVideo, applyStyleToAll, clipDur, fitMusicToVideo, setCaptionText, timelineDuration, videoDuration } from '../lib/projectOps';
 import { formatClock, formatTenths } from '../lib/time';
 import { DIMS } from './ExportDialog';
 import type { AnimLoop, AnimOut, Animation, AudioClip, Caption, CaptionStyle } from '../types';
@@ -175,6 +175,31 @@ function CaptionProps({ cap }: { cap: Caption }) {
   );
 }
 
+/** "Move with video": the caption rides the main clip's zoom and pan (canvas captions only: stacked / premium). */
+function FollowVideoRow({ cap }: { cap: Caption }) {
+  const update = useProjectStore((s) => s.update);
+  const toast = useEditor((s) => s.toast);
+  const canvas = !!cap.style.premium || isStacked(cap);
+  const on = !!cap.followVideo;
+  const tip = canvas
+    ? 'The caption zooms and pans with the shot (the clip\'s framing and its timed zoom / pan ranges), like text stuck to the picture. Its own line loops still play on top. Positions are set as seen at 100 % framing.'
+    : 'Only stacked or premium-style captions can move with the video (simple captions are burned by the subtitle renderer). Use a look or split it into lines first.';
+  return (
+    <div className="flex items-center gap-2 mb-2">
+      <label className={`flex items-center gap-2 text-xs flex-1 min-w-0 ${canvas ? '' : 'opacity-50'}`} title={tip}>
+        <input type="checkbox" checked={on && canvas} disabled={!canvas} aria-label="Move with video"
+          onChange={(e) => update((p) => setFollowVideo(p, cap.id, e.target.checked))} />
+        <span className="truncate">Move with video (zoom and pan with the shot)</span>
+      </label>
+      {canvas && (
+        <button type="button" className="text-xs text-mint underline shrink-0" title={`Turn Move with video ${on ? 'on' : 'off'} for every caption (one undo step)`}
+          onClick={() => { update((p) => setFollowVideo(p, null, on)); toast({ kind: 'success', text: `Move with video ${on ? 'on' : 'off'} for all captions`, action: { label: 'Undo', run: () => undo() } }); }}>
+          Apply to all captions
+        </button>
+      )}
+    </div>
+  );
+}
 /** Copy a style section from this caption to all captions: one undo step + toast with Undo. */
 function useApplyAll(cap: Caption) {
   const update = useProjectStore((s) => s.update);
@@ -276,7 +301,7 @@ function TextTab({ cap }: { cap: Caption }) {
         )}
       </Section>
       {premium && <PremiumEditor cap={cap} />}
-      <Section id="cap.position" title="Position & size" help="Move and resize the caption. You can also drag it on the video."><CaptionTransform cap={cap} /></Section>
+      <Section id="cap.position" title="Position & size" help="Move and resize the caption. You can also drag it on the video."><FollowVideoRow cap={cap} /><CaptionTransform cap={cap} /></Section>
       {!stacked && !premium && (
         <Section id="cap.details" title="Style details" help="Font, size, colour, outline and shadow for this caption.">
           <Row label="Alignment">

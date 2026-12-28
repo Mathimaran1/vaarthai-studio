@@ -141,6 +141,8 @@ def render_caption(c: Caption) -> dict:
             out["lineIn"] = c.lineIn
         if c.numberPop:
             out["numberPop"] = c.numberPop
+    if c.followVideo:
+        out["followVideo"] = True
     return out
 
 

@@ -123,8 +123,8 @@ describe('stacked captions', () => {
     const tw = story('story-3-white');
     expect(tw.lines![0]).toMatchObject({ color: '#FFFFFF', stroke: { width: 1, color: '#FFFFFF' } });
     expect(tw.lines![2]).toMatchObject({ fontFamily: 'Gelasio', size: t.lines![2].size });
-    expect(LOOKS.map((l) => l.id)).toEqual(['story', 'story-white', 'story-3', 'story-3-white', 'bold-yellow', 'clean-white', 'neon']);
-    expect(GRID_LOOKS.map((l) => l.label)).toEqual(['Story', 'Bold yellow', 'Clean white', 'Neon']);
+    expect(LOOKS.map((l) => l.id)).toEqual(['story', 'story-white', 'story-3', 'story-3-white', 'bold-yellow', 'clean-white', 'glow-serif-mix', 'neon']);
+    expect(GRID_LOOKS.map((l) => l.label)).toEqual(['Story', 'Bold yellow', 'Clean white', 'Glow serif mix', 'Neon']);
   });
 
   it('Story tile switches pick the look id; switching re-applies to Story captions only, one undo step', () => {

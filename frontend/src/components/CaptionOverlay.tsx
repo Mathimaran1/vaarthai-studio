@@ -15,8 +15,11 @@ import { isCanvasCaption, premiumBounds } from '../lib/premium';
 import StackBox from './StackOverlay';
 import { axisLock, posTip } from '../lib/stackOps';
 import { captionAnimFrame, revealCount } from '../../../shared/captionAnim.ts';
+import { followMatrix } from '../../../shared/compositor.ts';
 
 const SNAP = 0.02;
+const NONE_CLIPS: never[] = [];
+const NONE_MEDIA: never[] = [];
 const MIN_SIZE = 16;
 const MAX_SIZE = 300;
 
@@ -63,6 +66,8 @@ export function captionTextStyle(c: Caption, scale: number): CSSProperties {
 
 export default function CaptionOverlay({ frameW, frameH, scale }: { frameW: number; frameH: number; scale: number }) {
   const captions = useProjectStore((s) => s.project?.captions ?? []);
+  const videoTrack = useProjectStore((s) => s.project?.videoTrack ?? NONE_CLIPS);
+  const media = useProjectStore((s) => s.project?.media ?? NONE_MEDIA);
   const time = useEditor((s) => s.time);
   const selection = useEditor((s) => s.selection);
   const group = useEditor((s) => s.group);
@@ -70,14 +75,24 @@ export default function CaptionOverlay({ frameW, frameH, scale }: { frameW: numb
   const active = activeCaptions(captions, time);
   const editing = editingId ? captions.find((c) => c.id === editingId) : undefined;
   const list = editing && !active.some((c) => c.id === editing.id) ? [...active, editing] : active;
+  // "Move with video": hit boxes of following canvas captions get the same transform as the drawn caption.
+  const follow = list.some((c) => c.followVideo && isCanvasCaption(c)) ? followMatrix(videoTrack, media, time, frameW, frameH) : null;
   return (
     <div className="absolute inset-0 pointer-events-none">
-      {list.map((c) => c.stacked && c.lines?.length && editingId !== c.id ? (
-        <StackBox key={c.id} c={c} frameW={frameW} frameH={frameH} selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} />
-      ) : (
-        <CaptionBox key={c.id} c={c} t={time} frameW={frameW} frameH={frameH} scale={scale}
-          selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} editing={editingId === c.id} />
-      ))}
+      {list.map((c) => {
+        const box = c.stacked && c.lines?.length && editingId !== c.id ? (
+          <StackBox key={c.id} c={c} frameW={frameW} frameH={frameH} selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} />
+        ) : (
+          <CaptionBox key={c.id} c={c} t={time} frameW={frameW} frameH={frameH} scale={scale}
+            selected={(selection?.kind === 'caption' && selection.id === c.id) || group.includes(c.id)} editing={editingId === c.id} />
+        );
+        if (!follow || !c.followVideo || !isCanvasCaption(c)) return box;
+        return (
+          <div key={c.id} data-follow-video className="absolute inset-0 pointer-events-none" style={{ transform: `matrix(${follow.join(',')})`, transformOrigin: '0 0' }}>
+            {box}
+          </div>
+        );
+      })}
     </div>
   );
 }

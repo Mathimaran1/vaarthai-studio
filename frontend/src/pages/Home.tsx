@@ -5,10 +5,11 @@ import { Link, useNavigate } from 'react-router-dom';
 import EphemeralBanner from '../components/EphemeralBanner';
 import { Dialog, Icons, Logo } from '../components/ui';
 import { systemCheck, type SystemCheck } from '../lib/api';
-import { deleteProject, listProjects } from '../lib/db';
+import { deleteProject, listProjects, saveProject } from '../lib/db';
 import { setPendingFile } from '../lib/pending';
+import { fetchServerProjects, mergeProjects, type ListedProject } from '../lib/serverProjects';
 import { formatShort, timeAgo } from '../lib/time';
-import type { ProjectMeta } from '../types';
+import type { Project, ProjectMeta } from '../types';
 
 const TINTS = ['#2a3b4a', '#3a2a40', '#2a4036', '#40382a', '#2a2f45', '#402a2f'];
 
@@ -59,15 +60,27 @@ export function SetupCheck() {
 
 export default function Home() {
   const nav = useNavigate();
-  const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [local, setLocal] = useState<ProjectMeta[]>([]);
+  const [server, setServer] = useState<Project[]>([]);
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'edited' | 'name' | 'oldest'>('edited');
   const [dragOver, setDragOver] = useState(false);
   const [toDelete, setToDelete] = useState<ProjectMeta | null>(null);
 
   useEffect(() => {
-    listProjects().then(setProjects);
+    listProjects().then(setLocal);
+    fetchServerProjects().then(setServer);
   }, []);
+
+  const projects = useMemo(() => mergeProjects(local, server), [local, server]);
+
+  // A server copy is saved into this browser first, then opened.
+  const open = async (e: React.MouseEvent, p: ListedProject) => {
+    if (!p.server) return;
+    e.preventDefault();
+    await saveProject(p.server);
+    nav(`/editor/${p.id}`);
+  };
 
   const shown = useMemo(() => {
     const f = projects.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase()));
@@ -123,10 +136,11 @@ export default function Home() {
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
             {shown.map((p, i) => (
               <div key={p.id} className="group relative bg-panel border border-line rounded-lg overflow-hidden hover:border-line3">
-                <Link to={`/editor/${p.id}`} className="no-underline text-ink flex flex-col">
+                <Link to={`/editor/${p.id}`} onClick={(e) => void open(e, p)} className="no-underline text-ink flex flex-col">
                   <div className="relative aspect-[16/10] bg-cover bg-center" style={{ background: p.thumbUrl ? `center / cover no-repeat url(${p.thumbUrl}), ${TINTS[i % 6]}` : TINTS[i % 6] }}>
                     <span className="absolute right-2 bottom-2 bg-black/70 px-1.5 py-0.5 rounded text-[11px] text-white">{formatShort(p.duration)}</span>
                     <span className="absolute left-2 top-2 bg-black/70 px-1.5 py-0.5 rounded text-[11px] text-white">{p.ratio}</span>
+                    {p.server && <span className="absolute left-2 bottom-2 bg-black/70 px-1.5 py-0.5 rounded text-[11px] text-white">From server</span>}
                   </div>
                   <div className="p-3 flex flex-col gap-1">
                     <span className="font-semibold truncate">{p.name}</span>
@@ -150,7 +164,7 @@ export default function Home() {
             <button type="button" className="btn-outline h-10 px-4" onClick={() => setToDelete(null)}>Keep it</button>
             <button type="button" className="btn h-10 px-4 bg-danger text-bg font-bold" onClick={async () => {
               await deleteProject(toDelete.id);
-              setProjects(await listProjects());
+              setLocal(await listProjects());
               setToDelete(null);
             }}>Delete project</button>
           </div>

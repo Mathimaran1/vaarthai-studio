@@ -7,7 +7,7 @@
 // width = wrap area (0–1 of frame width); a line that is too long shrinks to fit.
 
 import { FONT_FILES, TAMIL_FAMILY, familyFor } from './premiumPresets.ts';
-import { LINE_FADE, inDelay, lineFrame, type LineAnim } from './lineAnim.ts';
+import { LINE_FADE, inDelay, letterFrame, lineFrame, type LineAnim, type LineFrame } from './lineAnim.ts';
 export { LINE_FADE };
 
 export type LineShadow = { blur: number; x: number; y: number; opacity: number; color?: string };
@@ -175,7 +175,7 @@ export function drawStack(ctx: Ctx, c: StackCaption, t: number, W: number, H: nu
     const act = i < c.lines.length && active >= first && active < first + n ? active - first : -1;
     if (i < c.lines.length) first += n;
     if (opts.allLines) drawLine(ctx, l, 1e6, undefined, W, H, Infinity, act);
-    else drawLine(ctx, l, t - c.start - delay, c.lineIn, W, H, c.end - c.start - delay, act);
+    else drawLine(ctx, l, t - c.start - delay, c.lineIn, W, H, c.end - c.start - delay, act, t - c.start);
   }
 }
 
@@ -212,15 +212,15 @@ const segmenter = SegCtor ? new SegCtor(undefined, { granularity: 'grapheme' }) 
 /** Letters as the eye sees them (Tamil vowel signs stay with their consonant). */
 const graphemes = (s: string) => (segmenter ? [...segmenter.segment(s)].map((x) => x.segment) : Array.from(s));
 
-function drawLine(ctx: Ctx, l: CaptionLine, lt: number, lineIn: LineIn | undefined, W: number, H: number, left = Infinity, active = -1): void {
+function drawLine(ctx: Ctx, l: CaptionLine, lt: number, lineIn: LineIn | undefined, W: number, H: number, left = Infinity, active = -1, ct = lt): void {
   if (!l.text.trim() || lt < 0) return;
   const px = Math.min(W, H) / 1080;
   const L = layoutLine(ctx, l, W, H);
   const k = L.size / Math.max(0.001, l.size * px); // shrink-to-fit factor
   // Fully shown (paused preview): lt = 1e6 with left = Infinity -> every animation finished, no loop motion.
   const still = !Number.isFinite(left);
-  const f = still ? { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, reveal: undefined }
-    : lineFrame(l.anim, lineIn, lt, left, { em: L.size, H, px });
+  const f: LineFrame = still ? { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, reveal: undefined }
+    : lineFrame(l.anim, lineIn, lt, left, { em: L.size, H, px, ct, ox: L.box.x + L.box.w / 2 - W / 2, oy: L.box.y + L.box.h / 2 - H / 2 });
   if (f.alpha <= 0 || (f.reveal && f.reveal.f <= 0)) return;
   const scale = f.scale;
   ctx.save();
@@ -296,6 +296,7 @@ function drawLine(ctx: Ctx, l: CaptionLine, lt: number, lineIn: LineIn | undefin
       ctx.fillText(w.text, w.x, L.baseline);
     }
   };
+  const drawAll = () => {
   if (words) {
     // Boxes first (behind every word): 0.15 em side padding, rounded 0.16 em, glyph height + a little.
     for (const w of words) {
@@ -326,6 +327,36 @@ function drawLine(ctx: Ctx, l: CaptionLine, lt: number, lineIn: LineIn | undefin
   ctx.shadowColor = 'rgba(0,0,0,0)';
   ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
   paint('main');
+  };
+  if (f.letters != null && f.letters < 1) {
+    // Letters rise: the whole line is drawn once per letter, clipped to that letter's slot, with the letter's own
+    // rise / scale / blur (so glow, shadows and word colours stay exactly as in the still line).
+    const gs = graphemes(L.text);
+    const pad = L.size;
+    const base = ctx.filter;
+    let x0 = 0;
+    gs.forEach((g, i) => {
+      const x1 = ctx.measureText(gs.slice(0, i + 1).join('')).width;
+      const lf = letterFrame(f.letters!, i, gs.length, L.size, px);
+      if (lf.alpha > 0 && g.trim()) {
+        ctx.save();
+        ctx.beginPath();
+        const left = i === 0 ? L.box.x - pad : L.x + x0, right = i === gs.length - 1 ? L.x + x1 + pad : L.x + x1;
+        ctx.rect(left, L.box.y - pad, right - left, L.box.h + 2 * pad);
+        ctx.clip();
+        const cx = L.x + (x0 + x1) / 2, cy = L.baseline - L.size * 0.35;
+        ctx.translate(cx, cy + lf.dy);
+        ctx.scale(lf.scale, lf.scale);
+        ctx.translate(-cx, -cy);
+        ctx.globalAlpha *= lf.alpha;
+        const bl = [base !== 'none' ? base : '', lf.blur > 0.05 ? `blur(${lf.blur.toFixed(2)}px)` : ''].filter(Boolean).join(' ');
+        ctx.filter = bl || 'none';
+        drawAll();
+        ctx.restore();
+      }
+      x0 = x1;
+    });
+  } else drawAll();
   ctx.letterSpacing = '0px';
   ctx.restore();
 }

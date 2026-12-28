@@ -9,6 +9,7 @@
 import { drawCaptions, type RenderCaption } from './captionRenderer.ts';
 import {
   chromaKey, drawOverlayEffects, drawTransition, effectFilter, hashStr, layerTransition, maskPath, type RevealKind, strokeEdge,
+  NO_LAYER_TRANSITION, drawFilmBurn, drawWhiteWipe, pixelateCanvas, type LayerTransitionState,
   type CanvasLike, type FrameDrawer,
 } from './fx.ts';
 import { gradePixels, hasGrade } from './grade.ts';
@@ -120,6 +121,52 @@ export function framedRect(iw: number, ih: number, W: number, H: number, f?: Par
   const ox = -Math.max(0, (w - W) / 2) * n.panX + n.x * W;
   const oy = -Math.max(0, (h - H) / 2) * n.panY + n.y * H;
   return { x: (W - w) / 2 + ox, y: (H - h) / 2 + oy, w, h };
+}
+/** 2D affine matrix [a, b, c, d, e, f] (canvas `transform()` order): x' = a x + c y + e, y' = b x + d y + f. */
+export type Mat = [number, number, number, number, number, number];
+export const applyMat = (m: Mat, x: number, y: number) => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+export function invertMat(m: Mat): Mat {
+  const [a, b, c, d, e, f] = m;
+  const det = a * d - b * c || 1;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+}
+/** Main clip under timeline time t (same pick as the compositor's main track). */
+export function mainClipAt<C extends SceneClip>(clips: C[], t: number): C | undefined {
+  const s = [...clips].sort((a, b) => a.trackStart - b.trackStart);
+  return s.find((x, i) => t >= x.trackStart && (t < x.trackStart + clipDuration(x) || i === s.length - 1));
+}
+/**
+ * "Move with video": the transform the main clip's framing (Clip.frame + eased Clip.frames) applies to the
+ * picture at time t, as a frame-pixel matrix. A point drawn at p on a plain-fit frame lands where the clip pixel
+ * under p lands after zoom / pan / offset / rotation. null = identity (no framing).
+ */
+export function followMatrix(clips: SceneClip[], media: SceneMedia[], t: number, W: number, H: number,
+  sizeOf?: (c: SceneClip) => { w: number; h: number }): Mat | null {
+  const c = mainClipAt(clips, t);
+  if (!c) return null;
+  const f = frameAt(c.frame, c.frames, t);
+  if (!frameActive(f)) return null;
+  const m = media.find((x) => x.id === c.mediaId);
+  const sz = sizeOf?.(c) ?? { w: m?.width || 16, h: m?.height || 9 };
+  const r = framedRect(sz.w, sz.h, W, H, f);
+  const r0 = framedRect(sz.w, sz.h, W, H, null);
+  const k = r.w / r0.w;
+  let out: Mat = [k, 0, 0, k, r.x - r0.x * k, r.y - r0.y * k];
+  const rot = normFrame(f).rotation;
+  if (rot) {
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const co = Math.cos((rot * Math.PI) / 180);
+    const si = Math.sin((rot * Math.PI) / 180);
+    const [a, b, cc, d, e, ff] = out;
+    // R(p) = c + rot(p - c), applied after the scale/shift.
+    const R = (x: number, y: number) => [co * x - si * y, si * x + co * y];
+    const [a2, b2] = R(a, b);
+    const [c2, d2] = R(cc, d);
+    const [e2, f2] = R(e - cx, ff - cy);
+    out = [a2, b2, c2, d2, e2 + cx, f2 + cy];
+  }
+  return out;
 }
 export type SceneMedia = { id: string; kind: 'video' | 'image' | 'audio'; width?: number; height?: number };
 export type Scene = {
@@ -257,7 +304,7 @@ function transitionState(l: MediaLayer | TextLayer | AdjustLayer, t: number, W: 
   const seed = hashStr(l.id);
   const lt = t - l.start;
   const rt = l.end - t;
-  let r: ReturnType<typeof layerTransition> = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, rot: 0, sx: 1, sy: 1, reveal: null };
+  let r: ReturnType<typeof layerTransition> = { ...NO_LAYER_TRANSITION };
   if (l.transIn && lt < l.transIn.duration) r = layerTransition(l.transIn.type, lt / l.transIn.duration, W, seed);
   else if (l.transOut && rt < l.transOut.duration) r = layerTransition(l.transOut.type, rt / l.transOut.duration, W, seed + 7);
   return r;
@@ -297,7 +344,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   const oh = Math.max(2, Math.min(4096, Math.ceil(bh)));
   const img = env.frame(`layer:${l.id}`, l.mediaId, layerSourceTime(l, t));
   const alpha = Math.max(0, Math.min(1, a.opacity)) * (tr.reveal ? 1 : tr.alpha);
-  if (alpha <= 0 || (tr.reveal && tr.reveal.q <= 0)) return;
+  if (alpha <= 0 || (tr.reveal && tr.reveal.q <= 0)) { if (Math.max(0, Math.min(1, a.opacity)) > 0) postTransitionFx(ctx, tr, W, H); return; }
 
   // 1. Content (cover-fit, zoom, pan, flip) + effects on the layer canvas.
   const off = scratchCanvas(env, `c:${l.id}`, ow, oh);
@@ -334,6 +381,7 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
   }
   drawOverlayEffects(o, l.effects?.filter((e) => e.type !== 'bw'), { x: -bw / 2, y: -bh / 2, w: bw, h: bh }, t, k, env,
     (filter, dx) => content(filter, dx));
+  if (tr.pixel > 0) pixelateCanvas(o, tr.pixel);
 
   // 3. Mask = shape (feathered, optionally inverted) ∩ crop rectangle.
   const cl = Math.min(0.95, Math.max(0, a.cropL)) * bw;
@@ -418,7 +466,15 @@ function drawMediaLayer(ctx: Ctx, scene: Scene, l: MediaLayer, t: number, W: num
 }
 
 /** Full-frame flash / light leak while a layer transitions. */
-function postTransitionFx(ctx: Ctx, tr: { flash: number; leak: number }, W: number, H: number) {
+function postTransitionFx(ctx: Ctx, tr: LayerTransitionState, W: number, H: number) {
+  if (tr.burn > 0) drawFilmBurn(ctx, W, H, tr.burn, tr.burnP, 11);
+  if (tr.wipe >= 0) drawWhiteWipe(ctx, W, H, tr.wipe);
+  if (tr.dark > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${tr.dark.toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
   if (tr.flash > 0) {
     ctx.save();
     ctx.fillStyle = `rgba(255,255,255,${(0.9 * tr.flash).toFixed(3)})`;
@@ -441,7 +497,7 @@ function drawTextLayer(ctx: Ctx, l: TextLayer, t: number, W: number, H: number, 
   const a = animatedProps(l, t);
   const tr = transitionState(l, t, W);
   const alpha = Math.max(0, Math.min(1, a.opacity)) * tr.alpha;
-  if (alpha <= 0) return;
+  if (alpha <= 0) { if (a.opacity > 0) postTransitionFx(ctx, tr, W, H); return; }
   const mode = BLEND[l.blend] ?? 'source-over';
   // A blend mode or opacity must apply to the finished text (fill + outline + shadow together), not to each
   // stroke on its own, or the pieces blend into each other and the text looks muddy. So draw it on its own
@@ -528,8 +584,12 @@ export function drawFrame(target: CanvasLike, scene: Scene, t: number, W: number
   }
   if (!scene.hideCaptions && scene.captions.length) {
     let snap: CanvasLike | null = null;
+    const follow = scene.captions.some((c) => c.followVideo)
+      ? followMatrix(scene.videoTrack, scene.media, t, W, H, (c) => mediaSize(scene, c.mediaId, clipFrame(scene, env, c, t)))
+      : null;
     drawCaptions(ctx, scene.captions, t, W, H, {
       allLines: scene.allLines,
+      follow,
       backdrop: (c, rect) => {
         if (!snap) {
           snap = env.createCanvas(W, H);

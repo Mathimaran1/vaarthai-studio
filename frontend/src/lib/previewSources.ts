@@ -106,10 +106,23 @@ export class SourcePool {
       if (frozen) live = false; // a freeze frame is a still: seek, never play
       el.muted = volume <= 0 || !live;
       el.volume = Math.max(0, Math.min(1, volume));
-      const diff = Math.abs(el.currentTime - n.srcTime);
+      // A person cut-out is drawn over the main video, so it follows that video's own clock: any lag doubles the head.
+      let target = n.srcTime;
+      let maxDrift = 0.3;
+      if (playing && live && p.layers?.some((x) => `layer:${x.id}` === n.key && x.kind === 'media' && x.front)) {
+        const c = p.videoTrack.find((x) => t >= x.trackStart && t < x.trackStart + (x.out - x.in) / (x.speed || 1));
+        const main = c && this.videos.get(`clip:${c.id}`);
+        if (c && main && !main.paused && !main.seeking) {
+          target += main.currentTime - (c.in + (t - c.trackStart) * (c.speed || 1));
+          maxDrift = 0.12;
+          const gap = target - el.currentTime;
+          if (Math.abs(gap) > 0.015) el.playbackRate = speed * (1 + Math.max(-0.25, Math.min(0.25, gap * 4)));
+        }
+      }
+      const diff = Math.abs(el.currentTime - (playing && live ? target : n.srcTime));
       if (playing && live) {
         if (el.paused) void el.play().catch(() => undefined);
-        if (diff > 0.3 && !el.seeking) { this.hold(n.key, el); el.currentTime = n.srcTime; }
+        if (diff > maxDrift && !el.seeking) { this.hold(n.key, el); el.currentTime = target; }
       } else {
         if (!el.paused) el.pause();
         if (diff > 0.04 && !el.seeking && el.readyState >= 1) { this.hold(n.key, el); el.currentTime = n.srcTime; }

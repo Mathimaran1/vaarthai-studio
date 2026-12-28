@@ -130,6 +130,9 @@ def run_ffmpeg(
     if proc.returncode != 0:
         tail = "".join(stderr_tail[-12:]).strip()
         raise RuntimeError(f"FFmpeg failed (code {proc.returncode}): {tail}")
+    # The Node renderer failing must not leave an MP4 with missing frames (signals = killed by us: ignored).
+    if feeder is not None and (feeder.returncode or 0) > 0:
+        raise RuntimeError(f"The frame renderer failed (code {feeder.returncode}); see the .log file next to the export.")
 
 
 # ---------------------------------------------------------------------------

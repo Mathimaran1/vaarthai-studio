@@ -27,7 +27,7 @@ import { setMediaDropHandler, useMediaDrag } from '../lib/mediaDrag';
 import { setTemplateDropHandler, useTemplateDrag } from '../lib/templateDrag';
 import { addTemplatePreset } from './StoryPanels';
 import { addOverlayMedia } from '../lib/layerOps';
-import type { EffectType, TransitionType } from '../../../shared/layers.ts';
+import { transDur, type EffectType, type TransitionType } from '../../../shared/layers.ts';
 import { LayerRow, LayerTrackHead, MainTransitions, NewOverlayZone, ROW_H, ROW_H_COMPACT, RulerMarkers } from './LayerRows';
 
 type DragState =
@@ -305,7 +305,7 @@ export default function Timeline() {
         useEditor.getState().toast({ kind: 'info', text: 'Transitions go between two clips. Split the video (S) or add another clip first.' });
         return;
       }
-      update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === near.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? 0.3 } } : c)) }));
+      update((p) => ({ ...p, videoTrack: p.videoTrack.map((c) => (c.id === near.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? transDur(type) } } : c)) }));
       select({ kind: 'transition', id: near.id });
       return;
     }

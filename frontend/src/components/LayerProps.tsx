@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  animatedProps, DEFAULT_CHROMA, DEFAULT_SHADOW, EFFECTS, newEffect, keyframeAt, layerSourceTime, LAYOUTS, MOTION_PRESETS, LAYER_TRANSITIONS,
+  animatedProps, DEFAULT_CHROMA, DEFAULT_SHADOW, EFFECTS, newEffect, keyframeAt, layerSourceTime, LAYOUTS, MOTION_PRESETS, LAYER_TRANSITIONS, transDur,
   type Chroma, type MaskShape, type Shadow,
   type Animatable, type Blend, type Ease, type Effect, type EffectType, type Layer, type MediaLayer, type Transition, type TransitionType, type VisualLayer,
 } from '../../../shared/layers.ts';
@@ -551,7 +551,7 @@ function TransitionPick({ label, value, onChange }: { label: string; value?: Tra
   return (
     <>
       <Row label={label}>
-        <select aria-label={`Transition ${label}`} className={fieldCls} value={value?.type ?? ''} onChange={(e) => onChange(e.target.value ? { type: e.target.value as TransitionType, duration: value?.duration ?? 0.3 } : undefined)}>
+        <select aria-label={`Transition ${label}`} className={fieldCls} value={value?.type ?? ''} onChange={(e) => onChange(e.target.value ? { type: e.target.value as TransitionType, duration: value?.duration ?? transDur(e.target.value as TransitionType) } : undefined)}>
           <option value="">None</option>
           {LAYER_TRANSITIONS.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
         </select>

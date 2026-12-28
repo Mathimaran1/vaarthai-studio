@@ -53,6 +53,18 @@ export function applyPositionToAll(p: Project, sourceId: string): Project {
   return { ...p, captions: p.captions.map((c) => (c.id === sourceId ? c : { ...c, x: src.x, y: src.y, maxWidth: src.maxWidth })) };
 }
 
+/** "Move with video" on / off for one caption (id) or every caption (id = null). Unchanged captions keep their object. */
+export function setFollowVideo(p: Project, id: string | null, on: boolean): Project {
+  let changed = false;
+  const captions = p.captions.map((c) => {
+    if ((id !== null && c.id !== id) || !!c.followVideo === on) return c;
+    changed = true;
+    const { followVideo: _f, ...rest } = c;
+    return on ? { ...rest, followVideo: true } : rest;
+  });
+  return changed ? { ...p, captions } : p;
+}
+
 /** Timeline duration of a clip (source span ÷ speed). */
 export const clipDur = (c: Clip) => Math.max(0, (c.out - c.in) / (c.speed || 1));
 

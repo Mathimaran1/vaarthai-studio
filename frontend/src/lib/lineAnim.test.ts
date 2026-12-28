@@ -157,3 +157,71 @@ describe('Animation tab: split + per-line edits + auto-preview', () => {
     expect(previewStep(null, 100)).toBeNull();
   });
 });
+
+describe('reference reel 2 line entrances', () => {
+  const m = { em: 100, H: 1920, px: 1 };
+  it('Rise + blur starts low, big and blurred, ends in place', async () => {
+    const { RISE_EM, RISE_SCALE } = await import('../../../shared/lineAnim.ts');
+    const a: LineAnim = { in: { type: 'blurRise', duration: 0.15 } };
+    const s = lineFrame(a, undefined, 0, 2, m);
+    expect(s.dy).toBeCloseTo(RISE_EM * 100);
+    expect(s.scale).toBeCloseTo(RISE_SCALE);
+    expect(s.blur).toBeCloseTo(BLUR_FROM);
+    const e = lineFrame(a, undefined, 0.15, 2, m);
+    expect([e.dy, e.blur, e.scale, e.alpha]).toEqual([0, 0, 1, 1]);
+    expect(lineFrame(a, undefined, 0.05, 2, m)).toEqual(lineFrame(a, undefined, 0.05, 2, m)); // pure function of time
+  });
+  it('Letters rise: letters start left to right and all end in place', async () => {
+    const { letterFrame } = await import('../../../shared/lineAnim.ts');
+    const a: LineAnim = { in: { type: 'letters', duration: 0.4 } };
+    expect(lineFrame(a, undefined, 0.2, 2, m).letters).toBeCloseTo(0.5);
+    const n = 6;
+    const mid = Array.from({ length: n }, (_, i) => letterFrame(0.5, i, n, 100, 1));
+    for (let i = 1; i < n; i++) expect(mid[i].alpha).toBeLessThanOrEqual(mid[i - 1].alpha);
+    expect(mid[0].alpha).toBe(1);
+    expect(mid[n - 1].alpha).toBe(0);
+    for (let i = 0; i < n; i++) expect(letterFrame(1, i, n, 100, 1)).toEqual({ alpha: 1, scale: 1, dy: 0, blur: 0 });
+  });
+});
+
+describe('camera-like loops (Drift, Camera push)', () => {
+  const cam = (loop: LineAnim['loop'], lt: number, ct: number, ox = 0, oy = 0) =>
+    lineFrame({ loop }, undefined, lt, 10, { ...m, ct, ox, oy });
+  it('drift: constant speed in the chosen direction + zoom per second', () => {
+    const f1 = cam({ type: 'drift', dir: 'up', speed: 20, zoom: 0 }, 1, 1), f2 = cam({ type: 'drift', dir: 'up', speed: 20, zoom: 0 }, 2, 2);
+    expect(f1.dy).toBeCloseTo(-20); expect(f2.dy).toBeCloseTo(-40); expect(f1.dx).toBeCloseTo(0);
+    expect(cam({ type: 'drift', dir: 'left', speed: 10, zoom: 0 }, 1.5, 1.5).dx).toBeCloseTo(-15);
+    expect(cam({ type: 'drift', dir: 'right', speed: 10, zoom: 3 }, 2, 2).scale).toBeCloseTo(1.06);
+    expect(cam({ type: 'drift' }, 1, 1).dy).toBeCloseTo(-15); // defaults: up 15 px/s, +3 %/s
+  });
+  it('push: eased zoom by amount over duration, then still; scales around the frame centre', () => {
+    const p = { type: 'push' as const, amount: 10, duration: 0.8 };
+    expect(cam(p, 0, 0).scale).toBeCloseTo(1);
+    const mid = cam(p, 0.4, 0.4).scale;
+    expect(mid).toBeGreaterThan(1.05); expect(mid).toBeLessThan(1.1); // ease-out: past half way at half time
+    expect(cam(p, 0.8, 0.8).scale).toBeCloseTo(1.1);
+    expect(cam(p, 3, 3).scale).toBeCloseTo(1.1);
+    const off = cam(p, 1, 1, 0, 400); // line 400 px below the centre moves down 10 % of that
+    expect(off.dy).toBeCloseTo(40);
+  });
+  it('every line of a block shares the caption phase (ct), not its own appear time', () => {
+    const p = { type: 'push' as const, amount: 12, duration: 0.8 };
+    expect(cam(p, 0.1, 0.5).scale).toBeCloseTo(cam(p, 0.5, 0.5).scale);
+    expect(cam({ type: 'drift' }, 0.0, 1).dy).toBeCloseTo(cam({ type: 'drift' }, 1, 1).dy);
+  });
+  it('seek-safe: same value for any time order, linear in time for drift', () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let k = 0; k < 200; k++) {
+      const speed = rnd() * 80, t1 = rnd() * 9, t2 = rnd() * 9, dir = (['up', 'down', 'left', 'right'] as const)[k % 4];
+      const lp = { type: 'drift' as const, dir, speed, zoom: 0 };
+      const a = cam(lp, t1, t1), b = cam(lp, t2, t2);
+      expect(Math.hypot(b.dx - a.dx, b.dy - a.dy)).toBeCloseTo(speed * Math.abs(t2 - t1), 6);
+      expect(cam(lp, t1, t1)).toEqual(a);
+    }
+  });
+  it('old loop types unchanged', () => {
+    expect(at({ loop: { type: 'float' } }, 0.5).dy).toBeCloseTo(0.01 * 1920);
+    expect(at({ loop: { type: 'pulse' } }, 0.4).scale).toBeCloseTo(1.04);
+  });
+});

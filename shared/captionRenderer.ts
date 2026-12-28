@@ -24,6 +24,8 @@ export type RenderCaption = {
   lineTiming?: LineTiming;
   lineIn?: LineIn;
   numberPop?: CaptionLine;
+  /** "Move with video": drawn through DrawOptions.follow (the main clip's zoom / pan at t). */
+  followVideo?: boolean;
 };
 const isStack = (c: RenderCaption): c is RenderCaption & { lines: CaptionLine[] } => !!c.lines?.length;
 
@@ -457,6 +459,8 @@ export type DrawOptions = {
   backdrop?: (ctx: Ctx, rect: { x: number; y: number; w: number; h: number; r: number }) => void;
   /** Stacked captions: show every line fully (paused preview while editing). Export / playback: unset. */
   allLines?: boolean;
+  /** Frame-px matrix [a,b,c,d,e,f] of the main clip's framing at t; applied to captions with followVideo. */
+  follow?: [number, number, number, number, number, number] | null;
 };
 
 /** Rounded box around a caption (glass card); null if the preset has none. */
@@ -718,7 +722,23 @@ export function drawCaption(ctx: Ctx, c: RenderCaption, t: number, W: number, H:
 
 /** Draw every visible caption at time t. */
 export function drawCaptions(ctx: Ctx, captions: RenderCaption[], t: number, W: number, H: number, opts: DrawOptions = {}): void {
-  for (const c of captions) drawCaption(ctx, c, t, W, H, opts);
+  for (const c of captions) {
+    const m = c.followVideo ? opts.follow : null;
+    if (!m || !isVisible(c, t)) { drawCaption(ctx, c, t, W, H, opts); continue; }
+    // Outside the caption's own animation / loops: the whole caption rides the shot's zoom and pan.
+    const [a, b, cc, d, e, f] = m;
+    const det = a * d - b * cc || 1;
+    const inv = [d / det, -b / det, -cc / det, a / det, (cc * f - d * e) / det, (b * e - a * f) / det] as const;
+    const bd = opts.backdrop;
+    ctx.save();
+    ctx.transform(a, b, cc, d, e, f);
+    drawCaption(ctx, c, t, W, H, {
+      ...opts,
+      // The frosted backdrop is the untransformed frame: undo the follow transform while drawing it.
+      backdrop: bd && ((x, rect) => { x.save(); x.transform(...inv); bd(x, rect); x.restore(); }),
+    });
+    ctx.restore();
+  }
 }
 
 /** White rounded boxes where frosted glass should appear (export mask). */

@@ -126,6 +126,9 @@ export const voiceSegments = (project: Project) =>
 export const backupProject = (p: Project) =>
   req(`/api/projects/${p.id}`, { method: 'PUT', body: JSON.stringify(p) }).catch(() => null);
 
+/** Projects backed up in data/projects (full project JSON, newest first). */
+export const listServerProjects = () => req<unknown[]>('/api/projects');
+
 export const listBackups = () => req<Project[]>('/api/projects').catch(() => [] as Project[]);
 
 export type { AudioClip };

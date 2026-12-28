@@ -61,6 +61,8 @@ class Caption(BaseModel):
     lineTiming: Literal["together", "onebyone"] = "together"
     lineIn: Optional[dict] = None
     numberPop: Optional[dict] = None
+    # "Move with video": canvas captions ride the main clip's zoom / pan (shared/compositor.ts followMatrix).
+    followVideo: bool = False
 
 
 class Clip(BaseModel):

@@ -77,6 +77,8 @@ export type Caption = {
   numberPop?: CaptionLine;
   /** Stacked captions: lines appear together (default) or one by one. */
   lineTiming?: LineTiming;
+  /** "Move with video": canvas captions (stacked / premium) ride the main clip's zoom and pan. */
+  followVideo?: boolean;
 };
 
 export type Clip = {

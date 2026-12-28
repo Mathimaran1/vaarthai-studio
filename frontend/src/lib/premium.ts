@@ -51,7 +51,7 @@ export function toRenderCaption(c: Caption): RenderCaption | null {
   const stack = c.stacked && c.lines?.length ? { lines: c.lines, lineTiming: c.lineTiming ?? 'together', ...(c.lineIn ? { lineIn: c.lineIn } : {}), ...(c.numberPop ? { numberPop: c.numberPop } : {}) } : {};
   return {
     id: c.id, text: c.text, start: c.start, end: c.end, x: c.x, y: c.y, maxWidth: c.maxWidth, align: c.style.align, words: c.words,
-    preset: c.style.premium ?? PREMIUM_PRESETS[0], ...stack,
+    preset: c.style.premium ?? PREMIUM_PRESETS[0], ...stack, ...(c.followVideo ? { followVideo: true } : {}),
   };
 }
 

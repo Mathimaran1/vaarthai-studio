@@ -15,6 +15,7 @@ import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panel
 import TopBar from '../components/TopBar';
 import { Toasts } from '../components/ui';
 import { loadProject, saveProject } from '../lib/db';
+import { fetchServerProjects } from '../lib/serverProjects';
 import {
   addCaptionAtPlayhead, deleteKey, nudgeSelected, refreshMediaUntilReady, splitAtPlayhead, copySelected, pasteAtPlayhead, duplicateSelected,
 } from '../lib/editorActions';
@@ -113,8 +114,13 @@ export default function Editor() {
   useEffect(() => {
     let alive = true;
     if (!id) return;
-    loadProject(id).then((loaded) => {
+    loadProject(id).then(async (loaded) => {
       let p = loaded;
+      if (!p) {
+        // Not in this browser: fall back to the copy saved on the server (data/projects).
+        p = (await fetchServerProjects()).find((s) => s.id === id);
+        if (p && alive) await saveProject(p);
+      }
       if (!alive) return;
       if (!p) {
         setMissing(true);

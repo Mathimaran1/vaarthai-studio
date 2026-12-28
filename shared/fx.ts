@@ -3,6 +3,7 @@
 // and the export draw the same thing for the same frame.
 
 import type { Edge, Effect, Mask, TransitionType } from './layers.ts';
+import { mosaic } from './pixelFx.ts';
 
 type Ctx = CanvasRenderingContext2D;
 export type CanvasLike = { width: number; height: number; getContext(type: '2d'): unknown };
@@ -275,6 +276,71 @@ export function drawOverlayEffects(
 
 export type FrameDrawer = (ctx: Ctx, o: { scale?: number; dx?: number; dy?: number; filter?: string; alpha?: number }) => void;
 
+/**
+ * Film burn (reference reel 2): an orange flare sweeps left -> right with p, burns to near white at amt = 1, plus two
+ * thin dark scratches. amt 0..1 = strength (0 -> 1 -> 0 over a cut).
+ */
+export function drawFilmBurn(ctx: Ctx, W: number, H: number, amt: number, p: number, seed: number): void {
+  const a = clamp01(amt);
+  if (a <= 0) return;
+  const cx = W * (-0.2 + 1.4 * clamp01(p));
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const band = ctx.createLinearGradient(cx - W * 0.8, 0, cx + W * 0.5, 0);
+  band.addColorStop(0, 'rgba(255,90,20,0)');
+  band.addColorStop(0.45, `rgba(255,110,30,${(0.85 * a).toFixed(3)})`);
+  band.addColorStop(0.75, `rgba(255,200,110,${(0.95 * a).toFixed(3)})`);
+  band.addColorStop(1, 'rgba(255,160,60,0)');
+  ctx.fillStyle = band;
+  ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(cx, H * 0.4, 0, cx, H * 0.4, Math.max(W, H) * 0.7);
+  g.addColorStop(0, `rgba(255,244,214,${a.toFixed(3)})`);
+  g.addColorStop(1, 'rgba(255,150,60,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'source-over';
+  const white = clamp01((a - 0.6) / 0.4); // burnt through: near white at the peak
+  if (white > 0) {
+    ctx.fillStyle = `rgba(255,250,236,${(0.92 * white).toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  ctx.strokeStyle = `rgba(30,15,10,${(0.55 * a).toFixed(3)})`;
+  ctx.lineWidth = Math.max(1, 2.5 * (W / 1080));
+  for (let s = 0; s < 2; s++) {
+    const x = W * (0.3 + 0.5 * rand(seed + 50 + s, 1));
+    ctx.beginPath();
+    ctx.moveTo(x, -10);
+    ctx.bezierCurveTo(x + W * 0.08 * (rand(seed + 60 + s, 1) - 0.5), H * 0.35, x - W * 0.1 * rand(seed + 70 + s, 1), H * 0.65, x + W * 0.04, H + 10);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** White wipe: hard-edged white panel moving left -> right (covers the left half at p 0.2, all at 0.4–0.6, the right half at 0.8). */
+export function whiteWipeSpan(p: number): [number, number] {
+  return [clamp01((p - 0.6) / 0.4), clamp01(p / 0.4)];
+}
+export function drawWhiteWipe(ctx: Ctx, W: number, H: number, p: number): void {
+  const [l, r] = whiteWipeSpan(p);
+  if (r <= l) return;
+  ctx.save();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(Math.floor(l * W), 0, Math.ceil((r - l) * W), H);
+  ctx.restore();
+}
+
+/** Pixelate what is already on ctx's canvas: blocks of `frac` x the canvas width (no-op under 2 px). */
+export function pixelateCanvas(ctx: Ctx, frac: number): void {
+  const cw = ctx.canvas.width, ch = ctx.canvas.height;
+  const size = frac * cw;
+  if (!(size >= 2) || !cw || !ch) return;
+  const d = ctx.getImageData(0, 0, cw, ch);
+  mosaic(d.data, cw, ch, size);
+  ctx.putImageData(d, 0, 0);
+}
+/** Biggest pixelate block (share of the width) at the cut: measured 4–13 % on the reference. */
+export const PIXELATE_MAX = 0.1;
+
 /** Main-track transition between clip A (outgoing) and B (incoming) at progress p (0..1). */
 export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: FrameDrawer, B: FrameDrawer, W: number, H: number, seed: number): void {
   const k = W / 1080;
@@ -290,6 +356,25 @@ export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: Fra
       (p < 0.5 ? A : B)(ctx, {});
       ctx.save();
       ctx.fillStyle = `rgba(255,255,255,${Math.pow(mid, 0.7).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+      return;
+    case 'filmburn':
+      (p < 0.5 ? A : B)(ctx, {});
+      drawFilmBurn(ctx, W, H, Math.pow(mid, 0.6), p, seed);
+      return;
+    case 'pixelate':
+      (p < 0.5 ? A : B)(ctx, {});
+      pixelateCanvas(ctx, PIXELATE_MAX * Math.pow(mid, 1.5));
+      return;
+    case 'whitewipe':
+      (p < 0.5 ? A : B)(ctx, {});
+      drawWhiteWipe(ctx, W, H, p);
+      return;
+    case 'dipblack':
+      (p < 0.5 ? A : B)(ctx, {});
+      ctx.save();
+      ctx.fillStyle = `rgba(0,0,0,${Math.min(1, mid * 2).toFixed(3)})`;
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
       return;
@@ -363,11 +448,24 @@ export function drawTransition(ctx: Ctx, type: TransitionType, p: number, A: Fra
 /** Clip shapes a layer is revealed through (overlay-only entrances). */
 export type RevealKind = 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open';
 
-export function layerTransition(type: TransitionType, p: number, W: number, seed: number) {
+/** Layer transition state when nothing runs. burn / wipe / dark: full-frame film burn, white wipe progress (-1 = off),
+ *  black dip; pixel: pixelate block size (share of the layer width). */
+export const NO_LAYER_TRANSITION = {
+  alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, rot: 0, sx: 1, sy: 1, reveal: null as null | { kind: RevealKind; q: number },
+  burn: 0, burnP: 0, pixel: 0, wipe: -1, dark: 0,
+};
+export type LayerTransitionState = typeof NO_LAYER_TRANSITION;
+
+export function layerTransition(type: TransitionType, p: number, W: number, seed: number): LayerTransitionState {
   const q = easeOutCubic(p);
   const k = W / 1080;
-  const r = { alpha: 1, scale: 1, dx: 0, dy: 0, blur: 0, flash: 0, leak: 0, rot: 0, sx: 1, sy: 1, reveal: null as null | { kind: RevealKind; q: number } };
+  const r = { ...NO_LAYER_TRANSITION };
+  const mid = 1 - Math.abs(2 * p - 1);
   switch (type) {
+    case 'filmburn': r.alpha = p < 0.5 ? 0 : 1; r.burn = Math.pow(mid, 0.6); r.burnP = p; break;
+    case 'pixelate': r.alpha = Math.min(1, p * 3); r.pixel = PIXELATE_MAX * Math.pow(1 - clamp01(p), 1.5); break;
+    case 'whitewipe': r.alpha = p < 0.5 ? 0 : 1; r.wipe = p; break;
+    case 'dipblack': r.alpha = p < 0.5 ? 0 : 1; r.dark = Math.min(1, mid * 2); break;
     case 'dissolve': r.alpha = q; break;
     case 'flash': r.alpha = q; r.flash = 1 - Math.abs(2 * p - 1); break;
     case 'lightleak': r.alpha = q; r.leak = 1 - Math.abs(2 * p - 1); break;

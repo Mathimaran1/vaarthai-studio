@@ -39,6 +39,7 @@ export type EffectType = 'lightleak' | 'grain' | 'vignette' | 'motionblur' | 'tu
   | 'sharpen' | 'softblur' | 'rgbsplit' | 'mosaic' | 'flash' | 'shake'; // from 'warm' on: colour grades (amount = strength; temperature: 0.5 = unchanged)
 export type Effect = { type: EffectType; amount: number; color?: string; curves?: import('./grade.ts').Curves; lut?: import('./grade.ts').Lut; adjust?: import('./filters.ts').Adjust; look?: string };
 export type TransitionType = 'dissolve' | 'flash' | 'lightleak' | 'zoomin' | 'zoomout' | 'whipleft' | 'whipright' | 'shake' | 'glitch'
+  | 'filmburn' | 'pixelate' | 'whitewipe' | 'dipblack'
   | 'pop' | 'slideup' | 'slidedown' | 'slideleft' | 'slideright'
   | 'wipeleft' | 'wiperight' | 'wipeup' | 'wipedown' | 'circle' | 'open' | 'blurin'
   | 'bouncein' | 'elastic' | 'spin' | 'swingin' | 'flip' | 'dropin' | 'stretch' | 'corner'; // the last five are for overlays only (layouts, text); a cut between two main clips treats them as a dissolve
@@ -205,6 +206,8 @@ export const LAYOUTS = [
   { id: 'strip', label: 'Middle strip' }, { id: 'big-circle', label: 'Big circle' }, { id: 'tilt-card', label: 'Tilted card' },
   { id: 'phone', label: 'Phone side' }, { id: 'two-cards', label: 'Two cards' }, { id: 'three-columns', label: 'Three columns' },
   { id: 'photo-pile', label: 'Photo pile' }, { id: 'two-circles', label: 'Two circles' },
+  // Reference reel 2: tilted B-roll columns, two tilted cards stacked on the right, tilted speaker card over a blur.
+  { id: 'tilt-columns', label: 'Tilted columns' }, { id: 'tilt-stack', label: 'Tilted side stack' }, { id: 'tilt-frame', label: 'Tilted card on blur' },
 ] as const;
 export type LayoutId = (typeof LAYOUTS)[number]['id'];
 export type Placement = { transform: Transform; mask?: Mask; transIn?: Transition };
@@ -279,7 +282,12 @@ export function layoutFor(id: LayoutId, edgeType: Edge['type'] = 'straight', col
     case 'big-circle': return { transform: box(0.5, 0.3, 0.72, r4(0.72 * aspect)), mask: { shape: 'circle', border: { width: 8, color: '#ffffff' }, shadow: true }, transIn: enter };
     case 'tilt-card': return { transform: { ...box(0.67, 0.27, 0.56, 0.3), rotation: 7 }, mask: card(), transIn: enter };
     case 'phone': return { transform: box(0.74, 0.55, 0.44, 0.6), mask: card(48), transIn: enter };
-    case 'two-cards': case 'three-columns': case 'photo-pile': case 'two-circles': return layoutPlan(id, edgeType, color, aspect).broll[0];
+    case 'two-cards': case 'three-columns': case 'photo-pile': case 'two-circles': case 'tilt-columns': case 'tilt-stack': return layoutPlan(id, edgeType, color, aspect).broll[0];
+    case 'tilt-frame': {
+      // Portrait card (pixel aspect 0.73) 60 % of the height, tilted +2 deg (measured 31 % x 57 % on the 4:3 reference).
+      const h = 0.6;
+      return { transform: { ...box(0.5, 0.5, r4(Math.min(0.9, (h * TILT_CARD_PX) / aspect)), h), rotation: 2 }, mask: { shape: 'round', radius: 12, border: { width: 3, color: '#111111' }, shadow: true }, transIn: enter };
+    }
     case 'split3': return layoutPlan('split3', edgeType, color, aspect).broll[0];
     case 'grid': return layoutPlan('grid', edgeType, color, aspect).broll[0];
     case 'frame': return { transform: { ...FULL_FRAME, w: 0.84, h: 0.84 }, mask: FRAME_MASK, transIn: { type: 'zoomin', duration: 0.3 } };
@@ -289,6 +297,11 @@ export function layoutFor(id: LayoutId, edgeType: Edge['type'] = 'straight', col
 function box(x: number, y: number, w: number, h: number): Transform { return { ...FULL_FRAME, x, y, w, h }; }
 function card(radius = 28, width = 5): Mask { return { shape: 'round', radius, border: { width, color: '#ffffff' }, shadow: true }; }
 const enter: Transition = { type: 'zoomin', duration: 0.3 };
+
+/** Tilted layouts (reference reel 2): card pixel aspect (w / h), column width and tilt. */
+const TILT_CARD_PX = 0.73;
+const TILT_STACK_PX = 0.69;
+export const TILT_COLUMNS = { w: 0.4, h: 1.12, rotations: [-2.5, 2.5, -2.5] };
 
 const FRAME_MASK: Mask = { shape: 'round', radius: 40, border: { width: 6, color: '#ffffff' }, shadow: true };
 
@@ -317,6 +330,16 @@ export function layoutPlan(id: LayoutId, edgeType: Edge['type'] = 'straight', co
       })),
     };
     case 'frame': return { broll: [], speaker: layoutFor('frame'), blurBackground: true };
+    case 'tilt-frame': return { broll: [], speaker: layoutFor('tilt-frame', edgeType, color, undefined, aspect), blurBackground: true };
+    case 'tilt-columns': return {
+      // Three overlapping columns (0.4 wide, taller than the frame), alternately tilted, soft shadow on the edges.
+      broll: [1, 3, 5].map((n, i) => ({ transform: { ...box(r4(n / 6), 0.5, TILT_COLUMNS.w, TILT_COLUMNS.h), rotation: TILT_COLUMNS.rotations[i] }, mask: { shape: 'rect' as const, shadow: true }, transIn: { type: 'slideup' as const, duration: 0.3 } })),
+    };
+    case 'tilt-stack': {
+      // Two cards stacked on the right edge, tilted +4 deg (measured x 0.75-1.0, y 0-0.5 / 0.5-1.0 on the 4:3 reference).
+      const w = 0.36, h = r4(Math.min(0.5, (w * aspect) / TILT_STACK_PX));
+      return { broll: [r4(0.5 - h / 2), r4(0.5 + h / 2)].map((y) => ({ transform: { ...box(0.84, y, w, h), rotation: 4 }, mask: { shape: 'rect' as const, shadow: true }, transIn: { type: 'slideleft' as const, duration: 0.3 } })) };
+    }
     case 'reveal': {
       const w = 0.62;
       return {
@@ -359,7 +382,12 @@ export const TRANSITIONS: { type: TransitionType; label: string }[] = [
   { type: 'dissolve', label: 'Cross dissolve' }, { type: 'flash', label: 'Flash white' }, { type: 'lightleak', label: 'Light leak' },
   { type: 'zoomin', label: 'Zoom blur in' }, { type: 'zoomout', label: 'Zoom blur out' }, { type: 'whipleft', label: 'Whip pan left' },
   { type: 'whipright', label: 'Whip pan right' }, { type: 'shake', label: 'Shake' }, { type: 'glitch', label: 'Glitch' },
+  { type: 'filmburn', label: 'Film burn' }, { type: 'pixelate', label: 'Pixelate' }, { type: 'whitewipe', label: 'White wipe' },
+  { type: 'dipblack', label: 'Dip to black' },
 ];
+/** Default length (s) of a newly added transition (measured on reference reels; others 0.3 s). */
+export const TRANSITION_DUR: Partial<Record<TransitionType, number>> = { filmburn: 0.3, pixelate: 0.15, whitewipe: 0.15, dipblack: 0.1 };
+export const transDur = (type: TransitionType) => TRANSITION_DUR[type] ?? 0.3;
 /** How a layout or overlay appears: the cut transitions plus overlay-only entrances. */
 export const LAYER_TRANSITIONS: { type: TransitionType; label: string }[] = [
   ...TRANSITIONS,

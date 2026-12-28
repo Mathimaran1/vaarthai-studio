@@ -48,7 +48,7 @@ const loadAnim = (): Anim => {
 };
 
 /** Layouts whose icon is drawn from their real placements. */
-const NEWER: LayoutId[] = ['top-card', 'bottom-card', 'center-card', 'strip', 'big-circle', 'tilt-card', 'phone', 'two-cards', 'three-columns', 'photo-pile', 'two-circles'];
+const NEWER: LayoutId[] = ['top-card', 'bottom-card', 'center-card', 'strip', 'big-circle', 'tilt-card', 'phone', 'two-cards', 'three-columns', 'photo-pile', 'two-circles', 'tilt-columns', 'tilt-stack'];
 
 function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
   const wave = 'M0 35 Q 7.5 31 15 35 T 30 35 T 45 35 T 60 35';
@@ -61,7 +61,7 @@ function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
   return (
     <svg viewBox="0 0 60 106" className="w-full h-full" aria-hidden="true">
       <rect x="0" y="0" width="60" height="106" fill="#3a3a44" />
-      {id !== 'frame' && person(30, 58)}
+      {id !== 'frame' && id !== 'tilt-frame' && person(30, 58)}
       {id === 'full' && <rect width="60" height="106" fill={broll} />}
       {id === 'split-top' && <><rect width="60" height="37" fill={broll} />{divider(37)}</>}
       {id === 'split-bottom' && <><rect y="69" width="60" height="37" fill={broll} />{divider(69)}</>}
@@ -71,6 +71,7 @@ function LayoutIcon({ id, edge }: { id: LayoutId; edge: Edge['type'] }) {
       {id === 'split3' && <><rect width="60" height="35" fill={broll} />{divider(35)}<rect y="71" width="60" height="35" fill={broll} />{divider(71)}</>}
       {id === 'grid' && <><rect width="60" height="106" fill={broll} /><line x1="30" x2="30" y1="0" y2="106" stroke="#111" strokeWidth="2" /><line x1="0" x2="60" y1="53" y2="53" stroke="#111" strokeWidth="2" /></>}
       {id === 'frame' && <><rect width="60" height="106" fill="#55556a" /><rect x="5" y="9" width="50" height="88" rx="6" fill="#3a3a44" stroke="#fff" strokeWidth="1.5" />{person(30, 44, 0.9)}</>}
+      {id === 'tilt-frame' && <><rect width="60" height="106" fill="#55556a" /><g transform="rotate(2 30 53)"><rect x="6" y="21" width="48" height="64" rx="3" fill="#3a3a44" stroke="#111" strokeWidth="1.5" />{person(30, 46, 0.8)}</g></>}
       {id === 'wave-pro' && <><rect width="60" height="42" fill={broll} /><path d={wave} transform="translate(0 7)" fill="none" stroke="#e3191b" strokeWidth="2.5" /></>}
       {id === 'gold-wave' && <><rect y="64" width="60" height="42" fill={broll} /><path d={wave} transform="translate(0 29)" fill="none" stroke="#f5b700" strokeWidth="2.5" /></>}
       {id === 'torn' && <><rect width="60" height="42" fill={broll} /><path d={torn} transform="translate(0 7)" fill="none" stroke="#f4efe6" strokeWidth="2.5" /></>}

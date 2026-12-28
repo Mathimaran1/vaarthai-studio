@@ -15,6 +15,13 @@
       { "role": "emphasis", "font": "Inter 700", "size": 80, "color": "#FFFFFF", "shadow": { "blur": 12, "offset": 4, "opacity": 0.55 } },
       { "role": "tail", "font": "Inter 600", "size": 64, "color": "#FFFFFF", "shadow": { "blur": 12, "offset": 4, "opacity": 0.55 } }
     ] },
+    { "id": "glow-serif-mix", "label": "Glow serif mix", "base": "story", "variant": null,
+      "stack": { "maxCharsPerLine": 14, "wordsPerStack": [2, 4], "topPercent": 56, "linePitchPx": 100, "maxWidthPercent": 86 },
+      "lines": [
+      { "role": "lead", "font": "Inter 700", "size": 72, "color": "#FAF8F8", "shadow": { "blur": 14, "offset": 4, "opacity": 0.65 }, "anim": { "in": { "type": "blurRise", "duration": 0.15 }, "loop": { "type": "push", "amount": 12, "duration": 0.8 } } },
+      { "role": "emphasis", "font": "Playfair Display 700i", "size": 112, "caps": true, "color": "#F2D012", "shadow": { "blur": 10, "offset": 4, "opacity": 0.5 }, "glow": { "color": "#F2D012", "layers": [26, 10] }, "anim": { "in": { "type": "letters", "duration": 0.35 }, "loop": { "type": "push", "amount": 12, "duration": 0.8 } } },
+      { "role": "tail", "font": "Caveat 700", "size": 88, "color": "#FAF8F8", "shadow": { "blur": 14, "offset": 4, "opacity": 0.65 }, "anim": { "in": { "type": "blurRise", "duration": 0.15 }, "loop": { "type": "push", "amount": 12, "duration": 0.8 } } }
+    ] },
     { "id": "neon", "label": "Neon", "base": "story", "variant": null, "lines": [
       { "role": "lead", "font": "Bebas Neue", "size": 84, "color": "#E6FFFB", "letterSpacing": 2, "shadow": { "blur": 18, "offset": 0, "opacity": 0.9, "color": "#00E5FF" } },
       { "role": "emphasis", "font": "Bebas Neue", "size": 116, "caps": true, "color": "#FF4FD8", "letterSpacing": 3, "shadow": { "blur": 22, "offset": 0, "opacity": 0.95, "color": "#FF4FD8" } },

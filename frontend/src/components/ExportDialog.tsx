@@ -90,7 +90,8 @@ export default function ExportDialog() {
   };
 
   return (
-    <Dialog title="Export" width={640} top={false} onClose={() => { if (!state) set({ modal: null }); }}>
+    <Dialog title="Export" width={state ? 360 : 640} top={false} floating={!!state} onClose={() => { if (!state) set({ modal: null }); }}>
+      {!state && (<>
       <div className="flex gap-[18px]">
         <div className="rounded-lg relative shrink-0 overflow-hidden bg-[#23232b] flex items-center justify-center text-[#6b6b75] text-[11px]"
           style={{ width: previewW, aspectRatio: project.ratio.replace(':', ' / ') }}>
@@ -153,6 +154,8 @@ export default function ExportDialog() {
         <span>{W} × {H} · {fps} fps · {formatShort(dur || timelineDuration(project))}</span>
         <span>Estimated size: ~{estimateMB(dur, res, fps)} MB</span>
       </div>
+
+      </>)}
 
       {state && (
         <div className="flex flex-col gap-2" role="status">

@@ -7,7 +7,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useEditor } from '../store/editorStore';
 import { undo, useProjectStore } from '../store/projectStore';
 import { useSettings } from '../store/settingsStore';
-import { DELAY_MAX, DUR_MAX, DUR_MIN, LINE_ANIM_PRESETS, LINE_FADE, LINE_IN_TYPES, LINE_LOOP_TYPES, LINE_OUT_TYPES, type LineInType, type LineLoopType, type LineOutType } from '../../../shared/lineAnim.ts';
+import {
+  DELAY_MAX, DRIFT_DEFAULT, DRIFT_DIRS, DRIFT_SPEED_MAX, DRIFT_ZOOM_MAX, DUR_MAX, DUR_MIN, LINE_ANIM_PRESETS, LINE_FADE, LINE_IN_TYPES, LINE_LOOP_TYPES, LINE_OUT_TYPES,
+  PUSH_AMOUNT_MAX, PUSH_DEFAULT, PUSH_DUR_MAX, PUSH_DUR_MIN, loopDefaults, type DriftDir, type LineInType, type LineLoop, type LineLoopType, type LineOutType,
+} from '../../../shared/lineAnim.ts';
 import { lineText } from '../../../shared/stack.ts';
 import { applyAnimPreset, applyLineAnimToAll, presetOf, sameForAllLines, setLineAnim, type LineAnimPatch } from '../lib/lineAnimOps';
 import { lineByLine, lineByLineAll } from '../lib/stackOps';
@@ -138,7 +141,28 @@ export default function LineAnimTab({ cap }: { cap: Caption }) {
                         onChange={(v) => patch(i, { out: { type: a.out!.type, duration: v } })} />
                     )}
                     <Pick label="Loop" value={a?.loop?.type ?? 'none'} items={LINE_LOOP_TYPES}
-                      onPick={(v: LineLoopType) => patch(i, { loop: v === 'none' ? null : { type: v } })} />
+                      onPick={(v: LineLoopType) => patch(i, { loop: v === 'none' ? null : loopDefaults(v) })} />
+                    {a?.loop?.type === 'drift' && (() => {
+                      const lp = a.loop;
+                      const set = (q: Partial<LineLoop>) => patch(i, { loop: { ...lp, ...q } });
+                      return (
+                        <>
+                          <Pick label="Direction" value={lp.dir ?? DRIFT_DEFAULT.dir} items={DRIFT_DIRS} onPick={(v: DriftDir) => set({ dir: v })} />
+                          <Range label="Speed" unit="px/s" digits={0} min={0} max={DRIFT_SPEED_MAX} step={1} value={lp.speed ?? DRIFT_DEFAULT.speed} onChange={(v) => set({ speed: v })} />
+                          <Range label="Zoom" unit="%/s" digits={1} min={-DRIFT_ZOOM_MAX} max={DRIFT_ZOOM_MAX} step={0.5} value={lp.zoom ?? DRIFT_DEFAULT.zoom} onChange={(v) => set({ zoom: v })} />
+                        </>
+                      );
+                    })()}
+                    {a?.loop?.type === 'push' && (() => {
+                      const lp = a.loop;
+                      const set = (q: Partial<LineLoop>) => patch(i, { loop: { ...lp, ...q } });
+                      return (
+                        <>
+                          <Range label="Zoom" unit="%" digits={0} min={-PUSH_AMOUNT_MAX} max={PUSH_AMOUNT_MAX} step={1} value={lp.amount ?? PUSH_DEFAULT.amount} onChange={(v) => set({ amount: v })} />
+                          <Range label="Push time" min={PUSH_DUR_MIN} max={PUSH_DUR_MAX} step={0.05} value={lp.duration ?? PUSH_DEFAULT.duration} onChange={(v) => set({ duration: v })} />
+                        </>
+                      );
+                    })()}
                   </div>
                 </Section>
               </>
@@ -165,6 +189,6 @@ function Pick<T extends string>({ label, value, items, onPick }: { label: string
   );
 }
 
-function Range({ label, onChange, ...p }: { label: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void }) {
-  return <SliderField className="text-xs" label={label} text={label} textClass="prop-label w-[88px] shrink-0" unit="s" digits={2} onChange={(v) => onChange(+v.toFixed(2))} {...p} />;
+function Range({ label, onChange, unit = 's', digits = 2, ...p }: { label: string; min: number; max: number; step: number; value: number; unit?: string; digits?: number; onChange: (v: number) => void }) {
+  return <SliderField className="text-xs" label={label} text={label} textClass="prop-label w-[88px] shrink-0" unit={unit} digits={digits} onChange={(v) => onChange(+v.toFixed(2))} {...p} />;
 }

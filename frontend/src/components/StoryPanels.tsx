@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  EFFECTS, newEffect, type Effect, MOTION_PRESETS, TRANSITIONS,
+  EFFECTS, newEffect, type Effect, MOTION_PRESETS, TRANSITIONS, transDur,
   type EffectType, type MediaLayer, type TemplateId, type TransitionType,
 } from '../../../shared/layers.ts';
 import FxThumb, { sampleEffect } from './FxThumb';
@@ -149,7 +149,7 @@ function applyTransition(type: TransitionType) {
     const l = p.layers?.find((x) => x.id === selection.id);
     if (l && l.kind !== 'sfx') {
       const where = time - l.start < l.end - time ? 'transIn' : 'transOut';
-      update((q) => ({ ...q, layers: (q.layers ?? []).map((x) => (x.id === l.id ? { ...x, [where]: { type, duration: 0.3 } } : x)) }));
+      update((q) => ({ ...q, layers: (q.layers ?? []).map((x) => (x.id === l.id ? { ...x, [where]: { type, duration: transDur(type) } } : x)) }));
       toast(`${TRANSITIONS.find((t) => t.type === type)!.label} added to the ${where === 'transIn' ? 'start' : 'end'} of the layer.`, 'success');
       return;
     }
@@ -157,7 +157,7 @@ function applyTransition(type: TransitionType) {
   const cuts = p.videoTrack.slice(1);
   const sel = selection?.kind === 'video' || selection?.kind === 'transition' ? cuts.find((c) => c.id === selection.id) : undefined;
   if (sel) {
-    update((q) => ({ ...q, videoTrack: q.videoTrack.map((c) => (c.id === sel.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? 0.3 } } : c)) }));
+    update((q) => ({ ...q, videoTrack: q.videoTrack.map((c) => (c.id === sel.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? transDur(type) } } : c)) }));
     return;
   }
   if (!cuts.length) {
@@ -165,7 +165,7 @@ function applyTransition(type: TransitionType) {
     return;
   }
   const near = cuts.reduce((b, c) => (Math.abs(c.trackStart - time) < Math.abs(b.trackStart - time) ? c : b));
-  update((q) => ({ ...q, videoTrack: q.videoTrack.map((c) => (c.id === near.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? 0.3 } } : c)) }));
+  update((q) => ({ ...q, videoTrack: q.videoTrack.map((c) => (c.id === near.id ? { ...c, transitionIn: { type, duration: c.transitionIn?.duration ?? transDur(type) } } : c)) }));
   ed().select({ kind: 'transition', id: near.id });
 }
 
